@@ -19,6 +19,7 @@ import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
+import 'chaoxing_answer_page.dart';
 import 'chaoxing_detail_view.dart';
 import 'chaoxing_login.dart';
 import 'chaoxing_model.dart';
@@ -95,6 +96,16 @@ class _ChaoxingDetailPageState extends State<ChaoxingDetailPage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.panelTitle),
+        actions: <Widget>[
+          // M7.1：有题目页地址（或入口地址）才给答题入口；拼不出地址的条目
+          // 没有可答题的页面，不给假入口。
+          if (_url != null || widget.task.detailEntryUrl != null)
+            TextButton(
+              key: const ValueKey<String>('detail-answer-entry'),
+              onPressed: () => showChaoxingAnswerPage(context, widget.task),
+              child: const Text('答题'),
+            ),
+        ],
         // 副标题给作业标题留一行：课程名可能很长，挤在一起会看不出在看哪条。
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(20),

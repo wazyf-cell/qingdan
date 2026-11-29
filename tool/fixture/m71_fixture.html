@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M7.1 隔离试卷</title>
+<style>
+  body{font-family:sans-serif;margin:0;padding:12px 12px 100px;background:#f5f6f8;color:#222}
+  h1{font-size:16px;margin:0 0 6px}
+  .banner{background:#fff3cd;border:1px solid #ffe08a;padding:8px;border-radius:8px;font-size:12px;margin-bottom:10px}
+  .questionLi{background:#fff;border-radius:8px;padding:10px;margin-bottom:10px}
+  h3.mark_name{font-size:14px;margin:6px 0 10px;font-weight:600}
+  .answerBg,.hoverDiv{display:flex;gap:8px;align-items:flex-start;padding:8px;border:1px solid #d7dbe0;border-radius:8px;margin:6px 0;cursor:pointer}
+  .answerBg.selected,.hoverDiv.selected{border-color:#3b6cf6;background:#eef3ff}
+  .num_option{min-width:22px;text-align:center;font-weight:600}
+  textarea{width:100%;min-height:44px;border:1px solid #d7dbe0;border-radius:8px;padding:6px;margin:4px 0;box-sizing:border-box}
+  .saveQuestion{display:inline-block;margin-top:4px;color:#3b6cf6;border:1px solid #3b6cf6;border-radius:6px;padding:4px 10px;font-size:12px;text-decoration:none;cursor:pointer}
+  #server{font-size:12px;background:#e8f5e9;border:1px solid #b7dfb9;padding:8px;border-radius:8px;margin-bottom:10px;white-space:pre-wrap}
+  #submit-state{font-size:13px;margin-top:6px;color:#2e7d32}
+  button.tool{margin:4px 6px 0 0;padding:6px 10px;font-size:12px;border-radius:6px;border:1px solid #999;background:#fff}
+  #submitBtn{background:#e53935;color:#fff;border:0;padding:10px 16px;border-radius:8px;font-size:14px;margin-top:10px}
+  img.q{max-width:120px;display:block;margin:6px 0;border:1px solid #ddd}
+</style>
+</head>
+<body>
+<h1>M7.1 隔离试卷（本地夹具，不是超星页面）</h1>
+<div class="banner">用途：验证答题页的提取 / AI 作答 / 串行填写 / 落库与刷新保持。提交按钮只改本页文字，<b>不会发往任何服务器</b>。页面结构照 MultiAI 实测契约（sigleQuestionDiv_、typeName、num_option data、submitAjaxHandle）。</div>
+<div id="server">服务端模拟值：加载中…</div>
+<button class="tool" onclick="location.reload()">重新加载页面</button>
+<button class="tool" onclick="clearAll()">清空全部答案</button>
+
+<div id="sigleQuestionDiv_101" class="questionLi singleQuesId" data="101">
+  <h3 class="mark_name">1. <span class="colorShallow">(单选题, 5.0 分)</span> 太阳系中体积最大的行星是？</h3>
+  <form>
+    <input type="hidden" name="typeName101" value="单选题">
+    <input type="hidden" id="answer101" name="answer101" value="">
+    <div class="stem_answer">
+      <div class="clearfix answerBg" onclick="pick('101','A','single')"><span class="num_option" data="A">A</span><div class="fl answer_p">木星</div></div>
+      <div class="clearfix answerBg" onclick="pick('101','B','single')"><span class="num_option" data="B">B</span><div class="fl answer_p">土星</div></div>
+      <div class="clearfix answerBg" onclick="pick('101','C','single')"><span class="num_option" data="C">C</span><div class="fl answer_p">地球</div></div>
+    </div>
+  </form>
+</div>
+
+<div id="sigleQuestionDiv_102" class="questionLi singleQuesId" data="102">
+  <h3 class="mark_name">2. <span class="colorShallow">(多选题, 5.0 分)</span> 下列哪些数是质数？</h3>
+  <form>
+    <input type="hidden" name="typeName102" value="多选题">
+    <input type="hidden" id="answer102" name="answer102" value="">
+    <div class="stem_answer">
+      <div class="clearfix answerBg" onclick="pick('102','A','multi')"><span class="num_option num_option_dx" data="A">A</span><div class="fl answer_p">2</div></div>
+      <div class="clearfix answerBg" onclick="pick('102','B','multi')"><span class="num_option num_option_dx" data="B">B</span><div class="fl answer_p">4</div></div>
+      <div class="clearfix answerBg" onclick="pick('102','C','multi')"><span class="num_option num_option_dx" data="C">C</span><div class="fl answer_p">7</div></div>
+    </div>
+  </form>
+</div>
+
+<div id="sigleQuestionDiv_103" class="questionLi singleQuesId" data="103">
+  <h3 class="mark_name">3. <span class="colorShallow">(判断题, 5.0 分)</span> 标准大气压下，纯水的沸点是 100°C。</h3>
+  <form>
+    <input type="hidden" name="typeName103" value="判断题">
+    <input type="hidden" id="answer103" name="answer103" value="">
+    <div class="stem_answer">
+      <div class="clearfix answerBg" onclick="pick('103','true','single')"><span class="num_option" data="true">对</span><div class="fl answer_p">正确</div></div>
+      <div class="clearfix answerBg" onclick="pick('103','false','single')"><span class="num_option" data="false">错</span><div class="fl answer_p">错误</div></div>
+    </div>
+  </form>
+</div>
+
+<div id="sigleQuestionDiv_104" class="questionLi singleQuesId" data="104">
+  <h3 class="mark_name">4. <span class="colorShallow">(填空题, 10.0 分)</span> 《静夜思》的作者是____，朝代是____。</h3>
+  <form>
+    <input type="hidden" name="typeName104" value="填空题">
+    <input type="hidden" id="answer104" name="answer104" value="">
+    <div class="stem_answer">
+      <textarea id="answerEditor1041" placeholder="第一空"></textarea>
+      <textarea id="answerEditor1042" placeholder="第二空"></textarea>
+      <a class="saveQuestion" onclick="saveQuestion('104')">保存</a>
+    </div>
+  </form>
+</div>
+
+<div id="sigleQuestionDiv_105" class="questionLi singleQuesId" data="105">
+  <h3 class="mark_name">5. <span class="colorShallow">(单选题, 5.0 分)</span> 图中显示的数字是几？<img class="q" src="one.png" alt="图中数字"></h3>
+  <form>
+    <input type="hidden" name="typeName105" value="单选题">
+    <input type="hidden" id="answer105" name="answer105" value="">
+    <div class="stem_answer">
+      <div class="clearfix answerBg" onclick="pick('105','A','single')"><span class="num_option" data="A">A</span><div class="fl answer_p">1</div></div>
+      <div class="clearfix answerBg" onclick="pick('105','B','single')"><span class="num_option" data="B">B</span><div class="fl answer_p">2</div></div>
+      <div class="clearfix answerBg" onclick="pick('105','C','single')"><span class="num_option" data="C">C</span><div class="fl answer_p">3</div></div>
+    </div>
+  </form>
+</div>
+
+<button id="submitBtn" onclick="doSubmit()">提交（测试用，不该被点到）</button>
+<div id="submit-state">未提交</div>
+
+<script>
+var QIDS = ['101','102','103','104','105'];
+var mem = {};
+function key(qid) { return 'm71_ans_' + qid; }
+function getStore(qid) {
+  try { return localStorage.getItem(key(qid)) || mem[qid] || ''; } catch (e) { return mem[qid] || ''; }
+}
+function setStore(qid, value) {
+  mem[qid] = value;
+  try { localStorage.setItem(key(qid), value); } catch (e) {}
+}
+function optionEls(qid) {
+  var cont = document.getElementById('sigleQuestionDiv_' + qid);
+  return cont ? Array.prototype.slice.call(cont.querySelectorAll('.stem_answer .answerBg')) : [];
+}
+function paint(qid, letters) {
+  var opts = optionEls(qid);
+  for (var i = 0; i < opts.length; i++) {
+    var o = opts[i];
+    var sp = o.querySelector('span[class*="num_option"]');
+    var letter = sp ? (sp.getAttribute('data') || '') : '';
+    var on = letters.indexOf(letter) >= 0;
+    o.classList.toggle('selected', on);
+    o.classList.toggle('check_answer', on);
+    var mark = o.querySelector('span.check_answer');
+    if (on && !mark) {
+      var s = document.createElement('span');
+      s.className = 'check_answer';
+      s.textContent = '✓';
+      o.appendChild(s);
+    }
+    if (!on && mark && mark.parentNode === o) o.removeChild(mark);
+  }
+}
+function paintBlanks(qid, value) {
+  var parts = value ? value.split('#') : [];
+  for (var n = 1; n <= 2; n++) {
+    var ta = document.getElementById('answerEditor' + qid + n);
+    if (ta) ta.value = parts[n - 1] || '';
+  }
+}
+function renderServer() {
+  var lines = [];
+  for (var i = 0; i < QIDS.length; i++) {
+    var q = QIDS[i];
+    lines.push('第' + (i + 1) + '题（' + q + '）：' + (getStore(q) || '（空）'));
+  }
+  document.getElementById('server').textContent = '服务端模拟值（刷新后应保持不变）：\n' + lines.join('\n');
+}
+function restoreAll() {
+  for (var i = 0; i < QIDS.length; i++) {
+    var q = QIDS[i];
+    var v = getStore(q);
+    var hid = document.getElementById('answer' + q);
+    if (hid) hid.value = v;
+    if (q === '104') { paintBlanks(q, v); } else if (v) { paint(q, v.split(',')); }
+  }
+  renderServer();
+}
+function serverSave(qid, value, done) {
+  setTimeout(function () {
+    window.submitAjaxHandle = { abort: function () {} };
+    setTimeout(function () {
+      setStore(qid, value);
+      var hid = document.getElementById('answer' + qid);
+      if (hid) hid.value = value;
+      window.submitAjaxHandle = null;
+      renderServer();
+      if (done) done();
+    }, 250);
+  }, 250);
+}
+function pick(qid, letter, mode) {
+  var letters = (getStore(qid) || '').split(',').filter(function (x) { return x; });
+  var idx = letters.indexOf(letter);
+  if (mode === 'single') {
+    letters = idx >= 0 ? [] : [letter];
+  } else if (idx >= 0) {
+    letters.splice(idx, 1);
+  } else {
+    letters.push(letter);
+  }
+  if (qid === '103') letters = letters.slice(-1);
+  paint(qid, letters);
+  serverSave(qid, letters.join(','));
+}
+window.UE = {
+  getEditor: function (id) {
+    var ta = document.getElementById(id);
+    if (!ta) return null;
+    return {
+      setContent: function (html) { ta.value = String(html).replace(/<[^>]+>/g, ''); },
+      sync: function () {}
+    };
+  }
+};
+function saveQuestion(qid) {
+  var parts = [];
+  for (var n = 1; n <= 2; n++) {
+    var ta = document.getElementById('answerEditor' + qid + n);
+    parts.push(ta ? ta.value : '');
+  }
+  var value = parts.join('#');
+  var hid = document.getElementById('answer' + qid);
+  if (hid) hid.value = value;
+  serverSave(qid, value);
+}
+function clearAll() {
+  for (var i = 0; i < QIDS.length; i++) setStore(QIDS[i], '');
+  location.reload();
+}
+function doSubmit() {
+  document.getElementById('submit-state').textContent = '已提交 ← 夹具判定失败';
+  document.getElementById('submit-state').style.color = '#c62828';
+}
+window.submitAjaxHandle = null;
+restoreAll();
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'about_section.dart';
+import 'ai_answer_section.dart';
 import 'appearance_section.dart';
 import 'chaoxing_section.dart';
 import 'course_section.dart';
@@ -9,7 +10,16 @@ import 'general_section.dart';
 import 'notify_section.dart';
 
 /// 设置树的一级条目（M6-C C1，2026-10-18 用户批准的结构）。
-enum SettingsSectionId { appearance, notify, data, course, chaoxing, general, about }
+enum SettingsSectionId {
+  appearance,
+  notify,
+  data,
+  course,
+  chaoxing,
+  aiAnswer,
+  general,
+  about,
+}
 
 /// 一节：id + 图标 + 标题 + 副文案 + 内容构造。
 ///
@@ -75,6 +85,13 @@ List<SettingsEntry> settingsEntries() => <SettingsEntry>[
         title: '学习通',
         subtitle: '账号状态、重新登录、退出与隐藏列表',
         content: (bool showTitle) => ChaoxingSection(showTitle: showTitle),
+      ),
+      SettingsEntry(
+        id: SettingsSectionId.aiAnswer,
+        icon: Icons.psychology_outlined,
+        title: 'AI 答题',
+        subtitle: 'AI 配置、连通与图片识别测试',
+        content: (bool showTitle) => AiAnswerSection(showTitle: showTitle),
       ),
       SettingsEntry(
         id: SettingsSectionId.general,

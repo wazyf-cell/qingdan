@@ -1,0 +1,253 @@
+/// 答题页（M7.1）：应用内 WebView 打开题目页，桌面 UA，顶部一个「开始答题」。
+///
+/// 不申请无障碍/悬浮窗：所有操作都在这棵 WebView 里通过 JS 完成（M7 定案）。
+/// 作答后**不自动提交**——停在页面，用户自己核对、自己交卷。
+library;
+
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:provider/provider.dart';
+
+import 'package:qingdan/application/ai_answer_client.dart';
+import 'package:qingdan/domain/answer_models.dart';
+import 'package:qingdan/import/chaoxing/chaoxing_links.dart';
+import 'package:qingdan/import/chaoxing/chaoxing_models.dart';
+import 'package:qingdan/theme/app_colors.dart';
+import 'package:qingdan/theme/app_dimens.dart';
+import 'package:qingdan/theme/app_typography.dart';
+
+import 'answer_summary_bar.dart';
+import 'chaoxing_answer_controller.dart';
+import 'chaoxing_answer_export.dart';
+import 'chaoxing_answer_scripts.dart';
+import 'chaoxing_image_fetch.dart';
+import '../settings/answer_profiles_model.dart';
+
+/// 桌面 UA：学习通网页版按桌面渲染，整卷预览与 UEditor 才完整。
+const String kDesktopUserAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/// 测试注入点：没接插件时换成占位 Widget。
+typedef AnswerWebViewBuilder = Widget Function(
+    BuildContext context, String url,
+    void Function(InAppWebViewController controller) onCreated);
+
+/// 打开答题页。
+void showChaoxingAnswerPage(BuildContext context, ChaoxingTask task,
+        {AnswerWebViewBuilder? webView}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (BuildContext _) =>
+          ChaoxingAnswerPage(task: task, webView: webView),
+    ));
+
+class ChaoxingAnswerPage extends StatefulWidget {
+  const ChaoxingAnswerPage({super.key, required this.task, this.webView});
+
+  final ChaoxingTask task;
+  final AnswerWebViewBuilder? webView;
+
+  @override
+  State<ChaoxingAnswerPage> createState() => _ChaoxingAnswerPageState();
+}
+
+class _ChaoxingAnswerPageState extends State<ChaoxingAnswerPage> {
+  InAppWebViewController? _web;
+  AnswerRunResult? _result;
+  bool _running = false;
+  int _done = 0;
+  int _total = 0;
+  String? _note;
+
+  String? get _url => widget.task.detailEntryUrl ?? detailUrlOf(widget.task);
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    final String? url = _url;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('答题 · ${widget.task.title}',
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('answer-start'),
+            onPressed: _running || url == null ? null : _start,
+            child: Text(_running ? '$_done/$_total' : '开始答题'),
+          ),
+        ],
+      ),
+      body: url == null
+          ? Center(
+              child: Text('这条${widget.task.kind}没有可答题的题目页',
+                  style: AppTypography.meta
+                      .copyWith(color: colors.textSecondary)),
+            )
+          : Column(
+              children: <Widget>[
+                if (_running)
+                  LinearProgressIndicator(
+                    key: const ValueKey<String>('answer-progress'),
+                    value: _total == 0 ? null : _done / _total,
+                  ),
+                if (_note != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: AppDimens.s12, vertical: AppDimens.s4),
+                    child: Text(_note!,
+                        key: const ValueKey<String>('answer-note'),
+                        style: AppTypography.meta
+                            .copyWith(color: colors.textSecondary)),
+                  ),
+                if (_result != null)
+                  AnswerSummaryBar(
+                    result: _result!,
+                    onReveal: _reveal,
+                    onExport: _export,
+                  ),
+                Expanded(
+                  child: (widget.webView ?? _defaultWebView)(context, url,
+                      (InAppWebViewController c) => _web = c),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _defaultWebView(BuildContext context, String url,
+          void Function(InAppWebViewController) onCreated) =>
+      InAppWebView(
+        initialUrlRequest: URLRequest(url: WebUri(url)),
+        initialSettings: InAppWebViewSettings(
+          javaScriptEnabled: true,
+          userAgent: kDesktopUserAgent,
+        ),
+        onWebViewCreated: (InAppWebViewController c) => onCreated(c),
+      );
+
+  Future<void> _start() async {
+    final InAppWebViewController? web = _web;
+    if (web == null) return;
+    final AnswerProfilesModel profiles = context.read<AnswerProfilesModel>();
+    final AiProfile? profile = profiles.active;
+    if (profile == null) {
+      _toast('先在「设置 · AI 答题」里添加一份配置');
+      return;
+    }
+    final String key = await profiles.keyOf(profile.id);
+    if (key.isEmpty) {
+      _toast('这份配置还没有 Key，请到设置里填');
+      return;
+    }
+    final AnswerController controller = AnswerController(
+      client: AiAnswerClient(),
+      profile: profile,
+      apiKey: key,
+      bridge: _WebViewBridge(web),
+      imageFetcher: fetchImageAsDataUrl,
+    );
+    setState(() {
+      _running = true;
+      _result = null;
+      _note = '正在识别题目…';
+      _done = 0;
+      _total = 0;
+    });
+    try {
+      final AnswerRunResult result = await controller.run(
+        onProgress: (int done, int total) {
+          if (!mounted) return;
+          setState(() {
+            _done = done;
+            _total = total;
+            _note = '正在作答 $done/$total…';
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _result = result;
+        if (result.questions.isEmpty) {
+          _note = '没识别到题目：确认当前停在整卷预览页，再点「开始答题」';
+        } else if (result.fillErrors.isEmpty) {
+          _note = '已填完，请逐题核对后自己提交';
+        } else {
+          _note = '有 ${result.fillErrors.length} 题填写失败，见逐题列表';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _running = false;
+        _note = '作答中断：$e';
+      });
+    }
+  }
+
+  Future<void> _reveal(String qid) async {
+    final InAppWebViewController? web = _web;
+    if (web == null) return;
+    await web.callAsyncJavaScript(
+      functionBody: kRevealQuestionJs,
+      arguments: <String, dynamic>{'argsQid': qid},
+    );
+  }
+
+  Future<void> _export() async {
+    final AnswerRunResult? result = _result;
+    final InAppWebViewController? web = _web;
+    if (result == null) return;
+    try {
+      final Object? html =
+          await web?.evaluateJavascript(source: 'document.documentElement.outerHTML');
+      final String path = await exportAnswerDiagnostic(
+        html: html?.toString() ?? '',
+        result: result,
+      );
+      _toast('诊断包已保存：$path');
+    } catch (e) {
+      _toast('导出失败：$e');
+    }
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(text)));
+  }
+}
+
+/// 真 WebView 上的桥接：提取 / 填一题 / 定位。
+class _WebViewBridge implements AnswerPageBridge {
+  _WebViewBridge(this._web);
+
+  final InAppWebViewController _web;
+
+  @override
+  Future<String?> extract() async {
+    final Object? r =
+        await _web.evaluateJavascript(source: kExtractQuestionsJs);
+    return r?.toString();
+  }
+
+  @override
+  Future<String?> fillOne(Map<String, Object?> payload) async {
+    final CallAsyncJavaScriptResult? r = await _web.callAsyncJavaScript(
+      functionBody: kFillOneQuestionJs,
+      arguments: <String, dynamic>{'payload': jsonEncode(payload)},
+    );
+    final Object? value = r?.value;
+    return value?.toString();
+  }
+
+  @override
+  Future<void> reveal(String qid) async {
+    await _web.callAsyncJavaScript(
+      functionBody: kRevealQuestionJs,
+      arguments: <String, dynamic>{'argsQid': qid},
+    );
+  }
+}

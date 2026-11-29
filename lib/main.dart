@@ -19,6 +19,7 @@ import 'package:qingdan/data/device_id.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
 import 'package:qingdan/features/course/course_pane_model.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
+import 'package:qingdan/features/settings/answer_profiles_bootstrap.dart';
 import 'package:qingdan/features/shell/nav_router.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/import/course/import_service.dart';
@@ -78,7 +79,6 @@ Future<void> main() async {
     debugPrint('通知设置读取失败，用默认值：${e.runtimeType}');
   }
   final ChaoxingSnapshotStore chaoxingSnapshot = ChaoxingSnapshotStore();
-
 
   // Windows 桌面窗口：初始 1280×800（≥1040 可见三栏形态），最小 720×480。
   if (Platform.isWindows) {
@@ -255,6 +255,7 @@ Future<void> main() async {
         // 设置页的「通用」节与底部角标都读它；漏注册会让点开设置直接抛
         // ProviderNotFoundException（SyncConfigStore 就是这么栽过一次）。
         ChangeNotifierProvider<SettingsModel>.value(value: settingsModel),
+        ...await buildAnswerProviders(),
         if (courseModel != null)
           ChangeNotifierProvider<CoursePaneModel>.value(value: courseModel),
         if (sidebarModel != null) ...<SingleChildWidget>[
