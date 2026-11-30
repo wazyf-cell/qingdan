@@ -4,8 +4,6 @@
 /// 作答后**不自动提交**——停在页面，用户自己核对、自己交卷。
 library;
 
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:provider/provider.dart';
@@ -21,7 +19,8 @@ import 'package:qingdan/theme/app_typography.dart';
 import 'answer_summary_bar.dart';
 import 'chaoxing_answer_controller.dart';
 import 'chaoxing_answer_export.dart';
-import 'chaoxing_answer_scripts.dart';
+import 'chaoxing_answer_page_scripts.dart';
+import 'chaoxing_web_bridge.dart';
 import 'chaoxing_image_fetch.dart';
 import '../settings/answer_profiles_model.dart';
 
@@ -72,6 +71,12 @@ class _ChaoxingAnswerPageState extends State<ChaoxingAnswerPage> {
         title: Text('答题 · ${widget.task.title}',
             maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: <Widget>[
+          if (_result != null && !_running && _result!.questions.isNotEmpty)
+            TextButton(
+              key: const ValueKey<String>('answer-clear'),
+              onPressed: _clearAndRestart,
+              child: const Text('清空重答'),
+            ),
           TextButton(
             key: const ValueKey<String>('answer-start'),
             onPressed: _running || url == null ? null : _start,
@@ -128,26 +133,8 @@ class _ChaoxingAnswerPageState extends State<ChaoxingAnswerPage> {
       );
 
   Future<void> _start() async {
-    final InAppWebViewController? web = _web;
-    if (web == null) return;
-    final AnswerProfilesModel profiles = context.read<AnswerProfilesModel>();
-    final AiProfile? profile = profiles.active;
-    if (profile == null) {
-      _toast('先在「设置 · AI 答题」里添加一份配置');
-      return;
-    }
-    final String key = await profiles.keyOf(profile.id);
-    if (key.isEmpty) {
-      _toast('这份配置还没有 Key，请到设置里填');
-      return;
-    }
-    final AnswerController controller = AnswerController(
-      client: AiAnswerClient(),
-      profile: profile,
-      apiKey: key,
-      bridge: _WebViewBridge(web),
-      imageFetcher: fetchImageAsDataUrl,
-    );
+    final AnswerController? controller = await _makeController();
+    if (controller == null) return;
     setState(() {
       _running = true;
       _result = null;
@@ -187,12 +174,78 @@ class _ChaoxingAnswerPageState extends State<ChaoxingAnswerPage> {
     }
   }
 
-  Future<void> _reveal(String qid) async {
+  /// 装配一次答题会话；缺配置/缺 Key 时提示并返回 null。
+  Future<AnswerController?> _makeController() async {
+    final InAppWebViewController? web = _web;
+    if (web == null) return null;
+    final AnswerProfilesModel profiles = context.read<AnswerProfilesModel>();
+    final AiProfile? profile = profiles.active;
+    if (profile == null) {
+      _toast('先在「设置 · AI 答题」里添加一份配置');
+      return null;
+    }
+    final String key = await profiles.keyOf(profile.id);
+    if (key.isEmpty) {
+      _toast('这份配置还没有 Key，请到设置里填');
+      return null;
+    }
+    return AnswerController(
+      client: AiAnswerClient(),
+      profile: profile,
+      apiKey: key,
+      bridge: ChaoxingWebViewBridge(web),
+      imageFetcher: fetchImageAsDataUrl,
+    );
+  }
+
+  /// 清空重答：先按页面自己的 toggle / UEditor 把已填内容清掉，再整轮重跑。
+  Future<void> _clearAndRestart() async {
+    final AnswerRunResult? result = _result;
+    if (result == null || _running) return;
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('清空重答？'),
+        content: const Text('会把当前页面上已填的答案按页面自己的逻辑取消，然后重新作答。'
+            '不会提交。'),
+        actions: <Widget>[
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('清空并重答')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final AnswerController? controller = await _makeController();
+    if (controller == null) return;
+    setState(() {
+      _running = true;
+      _done = 0;
+      _total = result.questions.length;
+      _note = '正在清空已填答案…';
+    });
+    final AnswerClearResult cleared = await controller.clearAll(result.questions);
+    if (!mounted) return;
+    if (cleared.hasErrors) {
+      setState(() {
+        _running = false;
+        _note = cleared.errors.first;
+      });
+      return;
+    }
+    setState(() => _running = false);
+    await _start();
+  }
+
+  Future<void> _reveal(QuestionSnapshot q) async {
     final InAppWebViewController? web = _web;
     if (web == null) return;
     await web.callAsyncJavaScript(
       functionBody: kRevealQuestionJs,
-      arguments: <String, dynamic>{'argsQid': qid},
+      arguments: <String, dynamic>{'argsQid': q.qid, 'argsScope': q.scope},
     );
   }
 
@@ -217,37 +270,5 @@ class _ChaoxingAnswerPageState extends State<ChaoxingAnswerPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(text)));
-  }
-}
-
-/// 真 WebView 上的桥接：提取 / 填一题 / 定位。
-class _WebViewBridge implements AnswerPageBridge {
-  _WebViewBridge(this._web);
-
-  final InAppWebViewController _web;
-
-  @override
-  Future<String?> extract() async {
-    final Object? r =
-        await _web.evaluateJavascript(source: kExtractQuestionsJs);
-    return r?.toString();
-  }
-
-  @override
-  Future<String?> fillOne(Map<String, Object?> payload) async {
-    final CallAsyncJavaScriptResult? r = await _web.callAsyncJavaScript(
-      functionBody: kFillOneQuestionJs,
-      arguments: <String, dynamic>{'payload': jsonEncode(payload)},
-    );
-    final Object? value = r?.value;
-    return value?.toString();
-  }
-
-  @override
-  Future<void> reveal(String qid) async {
-    await _web.callAsyncJavaScript(
-      functionBody: kRevealQuestionJs,
-      arguments: <String, dynamic>{'argsQid': qid},
-    );
   }
 }

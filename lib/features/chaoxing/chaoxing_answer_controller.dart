@@ -11,34 +11,9 @@ import 'package:qingdan/domain/ai_chat_protocol.dart';
 import 'package:qingdan/domain/answer_models.dart';
 import 'package:qingdan/domain/answer_prompts.dart';
 
-/// 页面桥：由答题页的 WebView 实现（测试注入假桥，不碰插件）。
-abstract class AnswerPageBridge {
-  /// 执行提取脚本，返回 JSON 字符串。
-  Future<String?> extract();
+import 'chaoxing_answer_types.dart';
 
-  /// 填一题；[payload] 含 qid/type/letters/blanks。返回 JSON 字符串。
-  Future<String?> fillOne(Map<String, Object?> payload);
-
-  /// 滚动到某题并高亮。
-  Future<void> reveal(String qid);
-}
-
-/// 一次答题的完整结果。
-class AnswerRunResult {
-  const AnswerRunResult({
-    required this.questions,
-    required this.answers,
-    required this.summary,
-    required this.fillErrors,
-  });
-
-  final List<QuestionSnapshot> questions;
-  final List<QuestionAnswer> answers;
-  final AnswerSessionSummary summary;
-
-  /// 填写阶段的错误（识别成功但落库失败），按题序说明。
-  final List<String> fillErrors;
-}
+export 'chaoxing_answer_types.dart';
 
 class AnswerController {
   AnswerController({
@@ -101,6 +76,7 @@ class AnswerController {
       final QuestionSnapshot q = questions[i];
       final Map<String, Object?> payload = <String, Object?>{
         'qid': q.qid,
+        'scope': q.scope,
         'type': _jsType(q.type),
         'letters': a.letters,
         'blanks': a.blanks,
@@ -160,6 +136,32 @@ class AnswerController {
     );
   }
 
+  /// 清空已填内容（「清空重答」用）。逐题串行——保存是全局单把手，
+  /// 并发清空会互相 abort。单题失败只记录，不中断其余题。
+  Future<AnswerClearResult> clearAll(List<QuestionSnapshot> questions) async {
+    int cleared = 0;
+    final List<String> errors = <String>[];
+    for (final QuestionSnapshot q in questions) {
+      String? error;
+      try {
+        final Map<String, Object?>? res = _decode(await bridge.clearOne(q.qid));
+        if (res == null || res['ok'] != true) {
+          error = '第 ${q.index} 题清空失败：${res?['detail'] ?? '页面无响应'}';
+        } else {
+          final Object? n = res['clicked'];
+          final Object? b = res['cleared'];
+          final int count = ((n is num ? n.toInt() : 0) +
+              (b is num ? b.toInt() : 0));
+          if (count > 0) cleared++;
+        }
+      } on Exception catch (e) {
+        error = '第 ${q.index} 题清空异常：$e';
+      }
+      if (error != null) errors.add(error);
+    }
+    return AnswerClearResult(cleared: cleared, errors: errors);
+  }
+
   Future<List<QuestionSnapshot>> _extractQuestions() async {
     final String? raw = await bridge.extract();
     if (raw == null) return const <QuestionSnapshot>[];
@@ -187,6 +189,7 @@ class AnswerController {
       out.add(QuestionSnapshot(
         index: (m['index'] as num?)?.toInt() ?? out.length + 1,
         qid: (m['qid'] ?? '').toString(),
+        scope: (m['scope'] ?? '').toString(),
         type: AnswerQuestionType.fromChaoxing((m['type'] ?? '').toString()),
         stem: (m['stem'] ?? '').toString(),
         options: options,

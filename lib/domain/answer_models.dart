@@ -140,6 +140,7 @@ class QuestionSnapshot {
     required this.type,
     required this.stem,
     required this.options,
+    this.scope = '',
     this.imageUrls = const <String>[],
     this.imageDataUrls = const <String>[],
   });
@@ -150,6 +151,12 @@ class QuestionSnapshot {
   /// 学习通的 qid（`data` 属性）。
   final String qid;
 
+  /// 复合题小题的选项作用域（`span.num_option` 的 qid）；单题为空。
+  ///
+  /// 复合题下多个小题各有 A/B/C，只按字母找会点到别的小题的同字母选项，
+  /// 所以填写时要把它带回去收窄。
+  final String scope;
+
   final AnswerQuestionType type;
   final String stem;
   final List<AnswerOption> options;
@@ -159,6 +166,8 @@ class QuestionSnapshot {
 
   /// 题内图片的 data URL（`data:image/png;base64,...`），已按大小过滤。
   final List<String> imageDataUrls;
+
+  bool get isCompound => scope.isNotEmpty;
 
   bool get hasImages => imageUrls.isNotEmpty || imageDataUrls.isNotEmpty;
 }

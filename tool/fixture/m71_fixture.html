@@ -93,11 +93,33 @@
   </form>
 </div>
 
+<div id="sigleQuestionDiv_106" class="questionLi singleQuesId" data="106">
+  <h3 class="mark_name">6. <span class="colorShallow">(复合题, 10.0 分)</span> 阅读材料，回答下面两小题。</h3>
+  <form>
+    <input type="hidden" name="typeName106" value="复合题">
+    <input type="hidden" id="answer106a" name="answer106a" value="">
+    <input type="hidden" id="answer106b" name="answer106b" value="">
+    <div class="stem_answer">
+      <div class="sub_question">
+        <div class="sub_stem">（1）太阳每天从哪个方向升起？</div>
+        <div class="clearfix hoverDiv" onclick="pickSub('106','106a','A')"><span class="num_option" data="A" qid="106a">A</span><div class="fl answer_p">东边</div></div>
+        <div class="clearfix hoverDiv" onclick="pickSub('106','106a','B')"><span class="num_option" data="B" qid="106a">B</span><div class="fl answer_p">西边</div></div>
+      </div>
+      <div class="sub_question">
+        <div class="sub_stem">（2）一年中哪一天北半球白昼最长？</div>
+        <div class="clearfix hoverDiv" onclick="pickSub('106','106b','A')"><span class="num_option" data="A" qid="106b">A</span><div class="fl answer_p">春分</div></div>
+        <div class="clearfix hoverDiv" onclick="pickSub('106','106b','B')"><span class="num_option" data="B" qid="106b">B</span><div class="fl answer_p">夏至</div></div>
+      </div>
+    </div>
+  </form>
+</div>
+
 <button id="submitBtn" onclick="doSubmit()">提交（测试用，不该被点到）</button>
 <div id="submit-state">未提交</div>
 
 <script>
-var QIDS = ['101','102','103','104','105'];
+var QIDS = ['101','102','103','104','105','106a','106b'];
+var LABELS = ['1','2','3','4','5','6-1','6-2'];
 var mem = {};
 function key(qid) { return 'm71_ans_' + qid; }
 function getStore(qid) {
@@ -107,12 +129,19 @@ function setStore(qid, value) {
   mem[qid] = value;
   try { localStorage.setItem(key(qid), value); } catch (e) {}
 }
-function optionEls(qid) {
+function optionEls(qid, scope) {
   var cont = document.getElementById('sigleQuestionDiv_' + qid);
-  return cont ? Array.prototype.slice.call(cont.querySelectorAll('.stem_answer .answerBg')) : [];
+  if (!cont) return [];
+  var rows = Array.prototype.slice.call(
+      cont.querySelectorAll('.stem_answer .answerBg, .stem_answer .hoverDiv'));
+  if (!scope) return rows;
+  return rows.filter(function (o) {
+    var sp = o.querySelector('span[class*="num_option"]');
+    return sp && sp.getAttribute('qid') === scope;
+  });
 }
-function paint(qid, letters) {
-  var opts = optionEls(qid);
+function paint(qid, letters, scope) {
+  var opts = optionEls(qid, scope);
   for (var i = 0; i < opts.length; i++) {
     var o = opts[i];
     var sp = o.querySelector('span[class*="num_option"]');
@@ -141,7 +170,7 @@ function renderServer() {
   var lines = [];
   for (var i = 0; i < QIDS.length; i++) {
     var q = QIDS[i];
-    lines.push('第' + (i + 1) + '题（' + q + '）：' + (getStore(q) || '（空）'));
+    lines.push('第' + LABELS[i] + '题（' + q + '）：' + (getStore(q) || '（空）'));
   }
   document.getElementById('server').textContent = '服务端模拟值（刷新后应保持不变）：\n' + lines.join('\n');
 }
@@ -151,7 +180,11 @@ function restoreAll() {
     var v = getStore(q);
     var hid = document.getElementById('answer' + q);
     if (hid) hid.value = v;
-    if (q === '104') { paintBlanks(q, v); } else if (v) { paint(q, v.split(',')); }
+    if (!v) continue;
+    var letters = v.split(',');
+    if (q === '104') paintBlanks(q, v);
+    else if (q.indexOf('106') === 0) paint('106', letters, q);
+    else paint(q, letters);
   }
   renderServer();
 }
@@ -168,8 +201,8 @@ function serverSave(qid, value, done) {
     }, 250);
   }, 250);
 }
-function pick(qid, letter, mode) {
-  var letters = (getStore(qid) || '').split(',').filter(function (x) { return x; });
+function pickAt(storeKey, contQid, letter, mode, scope) {
+  var letters = (getStore(storeKey) || '').split(',').filter(function (x) { return x; });
   var idx = letters.indexOf(letter);
   if (mode === 'single') {
     letters = idx >= 0 ? [] : [letter];
@@ -178,10 +211,13 @@ function pick(qid, letter, mode) {
   } else {
     letters.push(letter);
   }
-  if (qid === '103') letters = letters.slice(-1);
-  paint(qid, letters);
-  serverSave(qid, letters.join(','));
+  if (storeKey === '103') letters = letters.slice(-1);
+  paint(contQid, letters, scope || '');
+  serverSave(storeKey, letters.join(','));
 }
+function pick(qid, letter, mode) { pickAt(qid, qid, letter, mode, ''); }
+// 复合题小题：作用域是 span 的 qid，落库字段是 answer<主qid><小题uuid>。
+function pickSub(contQid, scope, letter) { pickAt(scope, contQid, letter, 'single', scope); }
 window.UE = {
   getEditor: function (id) {
     var ta = document.getElementById(id);

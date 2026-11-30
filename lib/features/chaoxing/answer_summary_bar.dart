@@ -21,7 +21,7 @@ class AnswerSummaryBar extends StatelessWidget {
   });
 
   final AnswerRunResult result;
-  final ValueChanged<String> onReveal;
+  final ValueChanged<QuestionSnapshot> onReveal;
   final VoidCallback? onExport;
 
   @override
@@ -101,7 +101,7 @@ class AnswerSummaryBar extends StatelessWidget {
                       final QuestionSnapshot? q = a.index - 1 < result.questions.length
                           ? result.questions[a.index - 1]
                           : null;
-                      if (q != null) onReveal(q.qid);
+                      if (q != null) onReveal(q);
                     },
                   ),
               ],

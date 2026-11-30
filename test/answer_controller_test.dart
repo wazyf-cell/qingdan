@@ -54,6 +54,7 @@ class _FakeBridge implements AnswerPageBridge {
   final String questionsJson;
   final Set<String> failQids;
   final List<Map<String, Object?>> filled = <Map<String, Object?>>[];
+  final List<String> cleared = <String>[];
 
   @override
   Future<String?> extract() async => questionsJson;
@@ -68,7 +69,13 @@ class _FakeBridge implements AnswerPageBridge {
   }
 
   @override
-  Future<void> reveal(String qid) async {}
+  Future<String?> clearOne(String qid) async {
+    cleared.add(qid);
+    return '{"ok":true,"detail":"ok","clicked":1,"cleared":0}';
+  }
+
+  @override
+  Future<void> reveal(String qid, {String scope = ''}) async {}
 }
 
 class _ThrowingBridge extends _FakeBridge {
@@ -78,6 +85,12 @@ class _ThrowingBridge extends _FakeBridge {
   Future<String?> fillOne(Map<String, Object?> payload) async {
     filled.add(payload);
     throw Exception('bridge exploded');
+  }
+
+  @override
+  Future<String?> clearOne(String qid) async {
+    cleared.add(qid);
+    throw Exception('clear exploded');
   }
 }
 
@@ -252,5 +265,29 @@ void main() {
     ).run();
     expect(result.summary.succeeded, 1);
     expect(result.summary.failed, 0);
+  });
+
+  test('复合题：小题作用域随 payload 下传，填写不串小题', () async {
+    final String json = jsonEncode(<Map<String, Object?>>[
+      <String, Object?>{
+        ..._q('9', '单选题', '复合题主干 第1小题', letters: <String>['A', 'B']),
+        'scope': '9a',
+      },
+      <String, Object?>{
+        ..._q('9', '单选题', '复合题主干 第2小题', letters: <String>['A', 'B']),
+        'scope': '9b',
+      },
+    ]);
+    final _FakeBridge bridge = _FakeBridge(json);
+    final AnswerRunResult result = await _controller(
+      transport: _FakeTransport(),
+      bridge: bridge,
+    ).run();
+
+    expect(result.questions.map((QuestionSnapshot q) => q.scope),
+        <String>['9a', '9b']);
+    expect(bridge.filled.map((Map<String, Object?> p) => p['scope']),
+        <String>['9a', '9b']);
+    expect(result.summary.total, 2);
   });
 }

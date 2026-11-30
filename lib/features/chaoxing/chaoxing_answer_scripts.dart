@@ -16,8 +16,30 @@ library;
 /// 注入后在页面里同步执行，串成 `(function(){ … return JSON.stringify(…) })()`。
 const String kExtractQuestionsJs = r'''
 (function () {
-const qs = Array.prototype.slice.call(document.querySelectorAll('.questionLi'));
-return JSON.stringify(qs.map(function (q, idx) {
+const norm = function (s) { return String(s || '').replace(/\s+/g, ' ').trim(); };
+const mapOpts = function (rows) {
+  return rows.map(function (o) {
+    var sp = o.querySelector('span[class*="num_option"]');
+    var txtEl = o.querySelector('.answer_p');
+    var t = txtEl ? txtEl.textContent : o.textContent;
+    return { letter: sp ? (sp.getAttribute('data') || '') : '', text: norm(t) };
+  }).filter(function (o) { return o.letter; });
+};
+// 小题题干：取选项行所在区块的文本，再减掉各选项自身文字。
+const groupStem = function (row) {
+  var box = row.parentElement;
+  if (!box) return '';
+  var t = norm(box.textContent);
+  var kids = box.querySelectorAll('.answerBg, .hoverDiv');
+  for (var i = 0; i < kids.length; i++) {
+    var ot = norm(kids[i].textContent);
+    if (ot) t = t.split(ot).join(' ');
+  }
+  return norm(t);
+};
+var out = [];
+var qs = Array.prototype.slice.call(document.querySelectorAll('.questionLi'));
+qs.forEach(function (q) {
   var idAttr = q.getAttribute('data') || '';
   var qid = idAttr || (q.id || '').replace('sigleQuestionDiv_', '').replace('question', '');
   var typeName = q.getAttribute('typename') || '';
@@ -26,25 +48,44 @@ return JSON.stringify(qs.map(function (q, idx) {
     if (tn && tn.value) typeName = tn.value;
   }
   var stemEl = q.querySelector('h3.mark_name');
-  var stem = stemEl ? stemEl.textContent.replace(/\s+/g, ' ').trim() : '';
-  var opts = Array.prototype.slice.call(
+  var stem = stemEl ? norm(stemEl.textContent) : '';
+  var rows = Array.prototype.slice.call(
       q.querySelectorAll('.stem_answer .answerBg, .stem_answer .hoverDiv'));
-  var options = opts.map(function (o) {
-    var sp = o.querySelector('span[class*="num_option"]');
-    var txtEl = o.querySelector('.answer_p');
-    var t = txtEl ? txtEl.textContent : o.textContent;
-    return {
-      letter: sp ? (sp.getAttribute('data') || '') : '',
-      text: (t || '').replace(/\s+/g, ' ').trim()
-    };
-  }).filter(function (o) { return o.letter; });
   var imgs = Array.prototype.slice.call(
       q.querySelectorAll('h3.mark_name img, .stem_answer img'))
     .map(function (i) { return i.src; })
     .filter(function (s) { return s && /^https?:/.test(s); })
     .slice(0, 3);
-  return { index: idx + 1, qid: qid, type: typeName, stem: stem, options: options, images: imgs };
-}));
+
+  // 复合题：选项 span 带 qid 且不等于主 qid（= 主qid+小题uuid）。每个小题
+  // 单独成一条快照，填写时按 scope 收窄，避免点到别的小题的同字母选项。
+  var groups = {};
+  var order = [];
+  rows.forEach(function (o) {
+    var sp = o.querySelector('span[class*="num_option"]');
+    var sc = sp ? (sp.getAttribute('qid') || '') : '';
+    if (!sc || sc === qid) return;
+    if (!groups[sc]) { groups[sc] = []; order.push(sc); }
+    groups[sc].push(o);
+  });
+
+  if (!order.length) {
+    out.push({ index: out.length + 1, qid: qid, scope: '', type: typeName,
+      stem: stem, options: mapOpts(rows), images: imgs });
+    return;
+  }
+  order.forEach(function (sc, k) {
+    var rowsOf = groups[sc];
+    var sub = groupStem(rowsOf[0]);
+    out.push({
+      index: out.length + 1, qid: qid, scope: sc,
+      type: typeName,
+      stem: stem + (sub ? ' ' + sub : ' （第 ' + (k + 1) + ' 小题）'),
+      options: mapOpts(rowsOf), images: imgs
+    });
+  });
+});
+return JSON.stringify(out);
 })()
 ''';
 
@@ -67,8 +108,17 @@ const waitSave = async function () {
   return window.submitAjaxHandle ? 'timeout' : 'done';
 };
 
-const opts = Array.prototype.slice.call(
+const allOpts = Array.prototype.slice.call(
     cont.querySelectorAll('.stem_answer .answerBg, .stem_answer .hoverDiv'));
+// 复合题：一题下多个小题各有选项，必须按小题 qid 收窄，否则会点到别的
+// 小题里同字母的选项（实测契约：span 的 qid = 主qid+小题uuid）。
+const scope = (typeof p.scope === 'string') ? p.scope : '';
+const opts = scope
+  ? allOpts.filter(function (o) {
+      const s = o.querySelector('span[class*="num_option"]');
+      return s ? (s.getAttribute('qid') || '') === scope : false;
+    })
+  : allOpts;
 const isSelected = function (o) {
   return !!o.querySelector('span.check_answer') || /('|\s|^)check_answer('|\s|$)/.test(o.className);
 };
@@ -162,20 +212,4 @@ return JSON.stringify({
   filled: 0,
   current: cur
 });
-''';
-
-/// 定位到某题：滚动并短暂高亮。
-const String kRevealQuestionJs = r'''
-const qid = String(argsQid);
-const el = document.getElementById('sigleQuestionDiv_' + qid)
-  || document.getElementById('question' + qid)
-  || document.querySelector('.questionLi[data="' + qid + '"]');
-if (el) {
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  const old = el.style.outline;
-  el.style.outline = '3px solid #ffb300';
-  setTimeout(function () { el.style.outline = old; }, 1600);
-  return 'ok';
-}
-return 'not-found';
 ''';
