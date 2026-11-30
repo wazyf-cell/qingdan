@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:provider/provider.dart';
 
-import 'package:qingdan/application/ai_answer_client.dart';
 import 'package:qingdan/domain/answer_models.dart';
 import 'package:qingdan/import/chaoxing/chaoxing_links.dart';
 import 'package:qingdan/import/chaoxing/chaoxing_models.dart';
@@ -20,8 +19,10 @@ import 'answer_summary_bar.dart';
 import 'chaoxing_answer_controller.dart';
 import 'chaoxing_answer_export.dart';
 import 'chaoxing_answer_page_scripts.dart';
+import 'chaoxing_answer_session.dart';
 import 'chaoxing_web_bridge.dart';
 import 'chaoxing_image_fetch.dart';
+import '../settings/answer_bank_model.dart';
 import '../settings/answer_profiles_model.dart';
 
 /// 桌面 UA：学习通网页版按桌面渲染，整卷预览与 UEditor 才完整。
@@ -41,6 +42,25 @@ void showChaoxingAnswerPage(BuildContext context, ChaoxingTask task,
       builder: (BuildContext _) =>
           ChaoxingAnswerPage(task: task, webView: webView),
     ));
+
+/// 调试入口（仅 debug 版暴露）：直接对任意 URL 打开答题页。
+///
+/// 为什么需要它：答题链路（提取/填答/题库查询）要在**不碰真实账号**的前提下
+/// 反复验收，靠的就是本地夹具页；没有这个入口，夹具页只能用真作业地址替代。
+void showChaoxingAnswerPageForUrl(BuildContext context, String url) {
+  final ChaoxingTask task = ChaoxingTask(
+    id: 'debug',
+    courseId: 'debug',
+    courseName: '调试页',
+    title: url,
+    kind: '作业',
+    ongoing: true,
+    detailEntryUrl: url,
+  );
+  Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (BuildContext _) => ChaoxingAnswerPage(task: task),
+  ));
+}
 
 class ChaoxingAnswerPage extends StatefulWidget {
   const ChaoxingAnswerPage({super.key, required this.task, this.webView});
@@ -174,28 +194,20 @@ class _ChaoxingAnswerPageState extends State<ChaoxingAnswerPage> {
     }
   }
 
-  /// 装配一次答题会话；缺配置/缺 Key 时提示并返回 null。
+  /// 装配一次答题会话；缺配置时提示并返回 null。
   Future<AnswerController?> _makeController() async {
     final InAppWebViewController? web = _web;
     if (web == null) return null;
-    final AnswerProfilesModel profiles = context.read<AnswerProfilesModel>();
-    final AiProfile? profile = profiles.active;
-    if (profile == null) {
-      _toast('先在「设置 · AI 答题」里添加一份配置');
-      return null;
-    }
-    final String key = await profiles.keyOf(profile.id);
-    if (key.isEmpty) {
-      _toast('这份配置还没有 Key，请到设置里填');
-      return null;
-    }
-    return AnswerController(
-      client: AiAnswerClient(),
-      profile: profile,
-      apiKey: key,
+    final AnswerSessionSetup setup = await buildAnswerSession(
+      profiles: context.read<AnswerProfilesModel>(),
+      banks: context.read<AnswerBankModel>(),
       bridge: ChaoxingWebViewBridge(web),
       imageFetcher: fetchImageAsDataUrl,
+      onBankError: (String error) => _toast('题库不可用（$error），其余题交给 AI'),
     );
+    final String? message = setup.message;
+    if (message != null) _toast(message);
+    return setup.controller;
   }
 
   /// 清空重答：先按页面自己的 toggle / UEditor 把已填内容清掉，再整轮重跑。

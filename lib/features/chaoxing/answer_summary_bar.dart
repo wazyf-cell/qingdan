@@ -87,7 +87,7 @@ class AnswerSummaryBar extends StatelessWidget {
                           ? colors.overdue
                           : (a.isLowConfidence ? colors.textSecondary : colors.success),
                     ),
-                    title: Text('第 ${a.index} 题'),
+                    title: Text('第 ${a.index} 题 · ${a.source.label}'),
                     subtitle: Text(
                       a.isFailure
                           ? (a.error ?? '失败')

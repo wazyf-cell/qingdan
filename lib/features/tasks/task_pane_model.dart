@@ -19,6 +19,9 @@ import 'task_view_query.dart';
 // 搬家不能改它们的 import，公开 API 也就一个没动。
 export 'task_pane_queries.dart' show TaskSortMode;
 
+// 写操作（完成 / 删除 / 撤销 / 拖拽排序）搬到 `task_pane_actions.dart`。
+part 'task_pane_actions.dart';
+
 /// 任务列表状态：当前视图的任务集合、排序、选中、快捷操作。
 ///
 /// 视图 id 跟随 [SidebarModel.selectedId]（侧栏点击切列表）。
@@ -240,66 +243,8 @@ class TaskPaneModel extends ChangeNotifier {
 
   void focusQuickAdd() => quickAddFocus.requestFocus();
 
-  // ---- 写操作（全部走用例层）----
-
-  Future<void> toggleComplete(Task task) async {
-    final TaskUseCase? useCase = _useCase;
-    if (useCase == null) return;
-    final bool completing = !task.completed;
-    await useCase.setCompleted(task, completing);
-    _refreshSidebar();
-    if (completing && collapsesCompleted) {
-      _scheduleCollapse(task.id);
-    } else {
-      await load();
-    }
-  }
-
-  /// §3.1：2s 后 200ms 高度塌缩移除（行保持原位不沉底）。
-  void _scheduleCollapse(String taskId) {
-    _collapseTimer?.cancel();
-    _collapseTimer = Timer(const Duration(seconds: 2), () {
-      collapsing.add(taskId);
-      notifyListeners();
-      Timer(const Duration(milliseconds: 200), () {
-        collapsing.remove(taskId);
-        tasks.removeWhere((Task t) => t.id == taskId);
-        notifyListeners();
-      });
-    });
-  }
-
-  /// 删除（→回收站，§3.6 不确认）。返回标题供 SnackBar；撤销用 [undoDelete]。
-  Future<String> deleteTask(Task task) async {
-    final TaskUseCase? useCase = _useCase;
-    if (useCase == null) return task.title;
-    await useCase.moveToTrash(task.id);
-    if (detailTaskId == task.id) closeDetail();
-    _refreshSidebar();
-    await load();
-    return task.title;
-  }
-
-  Future<void> undoDelete(String taskId) async {
-    await _useCase?.restore(taskId);
-    _refreshSidebar();
-    await load();
-  }
-
-  /// 手动拖拽排序结果落库（F9）。
-  /// 注意：ReorderableListView.onReorderItem 的 newIndex 已自动调整，
-  /// 这里不能再 `newIndex > oldIndex` 时减一（否则双重调整）。
-  Future<void> reorderManual(int oldIndex, int newIndex) async {
-    final TaskUseCase? useCase = _useCase;
-    if (useCase == null || !isUserList || sortMode != TaskSortMode.manual) {
-      return;
-    }
-    final Task moved = tasks.removeAt(oldIndex);
-    tasks.insert(newIndex, moved);
-    notifyListeners();
-    await useCase.reorder(tasks);
-    _refreshSidebar();
-  }
+  /// 供 part 里的扩展用：`notifyListeners` 是 protected 成员，扩展里调不了。
+  void _changed() => notifyListeners();
 
   void _refreshSidebar() {
     _sidebar.load().catchError((Object e) {});

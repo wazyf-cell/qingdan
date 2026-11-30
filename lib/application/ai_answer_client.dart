@@ -39,7 +39,11 @@ class IoAiTransport implements AiTransport {
         .timeout(const Duration(seconds: 10));
     request.headers.forEach(req.headers.set);
     if (request.method != 'GET') {
-      req.add(utf8.encode(jsonEncode(request.body)));
+      final List<int> payload = utf8.encode(jsonEncode(request.body));
+      // 显式声明长度：不设的话 dart:io 走 chunked，不少自建题库服务端
+      // （只读 Content-Length 的简易实现）会收到空 body 而静默返回「没命中」。
+      req.contentLength = payload.length;
+      req.add(payload);
     }
     final HttpClientResponse res = await req.close().timeout(timeout);
     final String body = await res

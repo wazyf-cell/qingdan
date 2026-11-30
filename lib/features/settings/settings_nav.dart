@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'about_section.dart';
 import 'ai_answer_section.dart';
+import 'answer_debug_section.dart';
+import 'answer_bank_section.dart';
 import 'appearance_section.dart';
 import 'chaoxing_section.dart';
 import 'course_section.dart';
@@ -17,6 +20,8 @@ enum SettingsSectionId {
   course,
   chaoxing,
   aiAnswer,
+  answerBank,
+  answerDebug,
   general,
   about,
 }
@@ -94,6 +99,13 @@ List<SettingsEntry> settingsEntries() => <SettingsEntry>[
         content: (bool showTitle) => AiAnswerSection(showTitle: showTitle),
       ),
       SettingsEntry(
+        id: SettingsSectionId.answerBank,
+        icon: Icons.library_books_outlined,
+        title: '题库答题',
+        subtitle: '题库配置、JSON 导入、连通测试与 AI 兜底',
+        content: (bool showTitle) => AnswerBankSection(showTitle: showTitle),
+      ),
+      SettingsEntry(
         id: SettingsSectionId.general,
         icon: Icons.tune,
         title: '通用',
@@ -107,4 +119,12 @@ List<SettingsEntry> settingsEntries() => <SettingsEntry>[
         subtitle: '版本、使用说明与开源许可',
         content: (bool showTitle) => AboutSection(showTitle: showTitle),
       ),
+      if (kDebugMode)
+        SettingsEntry(
+          id: SettingsSectionId.answerDebug,
+          icon: Icons.bug_report_outlined,
+          title: '答题调试',
+          subtitle: '用任意 URL 打开答题页（仅 debug 版）',
+          content: (bool showTitle) => AnswerDebugSection(showTitle: showTitle),
+        ),
     ];

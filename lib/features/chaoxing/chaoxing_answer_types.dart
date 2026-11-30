@@ -21,6 +21,10 @@ abstract class AnswerPageBridge {
   Future<void> reveal(String qid, {String scope = ''});
 }
 
+/// 题库查询钩子：返回 null = 没搜到（交给 AI 兜底）；抛异常 = 题库不可用，
+/// 同样按没搜到处理。返回非 null 的答案必须是带 [AnswerSourceKind.bank] 的。
+typedef BankLookup = Future<QuestionAnswer?> Function(QuestionSnapshot q);
+
 /// 清空结果：触发过清空的题数 + 失败说明。
 class AnswerClearResult {
   const AnswerClearResult({required this.cleared, required this.errors});

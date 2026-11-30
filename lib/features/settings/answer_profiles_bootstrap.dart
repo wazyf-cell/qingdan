@@ -10,6 +10,7 @@ import 'package:provider/single_child_widget.dart';
 
 import 'package:qingdan/sync/secure_store.dart';
 
+import 'answer_bank_model.dart';
 import 'answer_profiles_model.dart';
 
 /// 构造并加载配置，返回可直接 spread 进 MultiProvider 的 Provider 列表。
@@ -17,12 +18,20 @@ import 'answer_profiles_model.dart';
 Future<List<SingleChildWidget>> buildAnswerProviders() async {
   final AnswerProfilesModel model =
       AnswerProfilesModel(secure: SecureStorageStore());
+  final AnswerBankModel banks =
+      AnswerBankModel(secure: SecureStorageStore());
   try {
     await model.load();
   } catch (e) {
     debugPrint('AI 答题配置读取失败，用空配置：$e');
   }
+  try {
+    await banks.load();
+  } catch (e) {
+    debugPrint('题库配置读取失败，用空配置：$e');
+  }
   return <SingleChildWidget>[
     ChangeNotifierProvider<AnswerProfilesModel>.value(value: model),
+    ChangeNotifierProvider<AnswerBankModel>.value(value: banks),
   ];
 }

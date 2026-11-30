@@ -62,6 +62,12 @@ android {
     }
 
     buildTypes {
+        // debug 包挂 `.debug` 后缀：装到自己手机上时与正式版并存，
+        // 不会因为签名不同覆盖掉用户的 release 应用（及其任务数据）。
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         getByName("release") {
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")

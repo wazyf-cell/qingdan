@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
 import 'package:qingdan/import/chaoxing/chaoxing_client.dart';
 import 'package:qingdan/import/chaoxing/chaoxing_models.dart';
 

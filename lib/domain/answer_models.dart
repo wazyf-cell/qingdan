@@ -175,6 +175,16 @@ class QuestionSnapshot {
 /// 置信度分级：低于 0.7 记为待确认。
 enum AnswerConfidence { high, medium, low }
 
+/// 答案从哪来：AI 模型，还是题库（脚本源）。逐题列表按它打标。
+enum AnswerSourceKind {
+  ai('AI'),
+  bank('题库');
+
+  const AnswerSourceKind(this.label);
+
+  final String label;
+}
+
 AnswerConfidence confidenceOf(double value) {
   if (value >= 0.7) return AnswerConfidence.high;
   if (value >= 0.4) return AnswerConfidence.medium;
@@ -191,6 +201,7 @@ class QuestionAnswer {
     required this.confidence,
     this.explanation = '',
     this.error,
+    this.source = AnswerSourceKind.ai,
   });
 
   final int index;
@@ -199,6 +210,9 @@ class QuestionAnswer {
   final List<String> blanks;
   final double confidence;
   final String explanation;
+
+  /// 这道题的答案来自哪里（题库命中 / AI 生成）。默认 AI，与 M7.1 行为一致。
+  final AnswerSourceKind source;
 
   /// 非空 = 本题失败（超时/解析失败），UI 记入「失败」。
   final String? error;
@@ -225,6 +239,19 @@ class QuestionAnswer {
         confidence: confidence,
         explanation: explanation,
         error: error,
+        source: source,
+      );
+
+  /// 换来源标记（题库命中后打标）。
+  QuestionAnswer withSource(AnswerSourceKind kind) => QuestionAnswer(
+        index: index,
+        qid: qid,
+        letters: letters,
+        blanks: blanks,
+        confidence: confidence,
+        explanation: explanation,
+        error: error,
+        source: kind,
       );
 }
 

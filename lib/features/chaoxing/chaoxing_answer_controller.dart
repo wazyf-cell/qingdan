@@ -11,25 +11,31 @@ import 'package:qingdan/domain/ai_chat_protocol.dart';
 import 'package:qingdan/domain/answer_models.dart';
 import 'package:qingdan/domain/answer_prompts.dart';
 
+import 'chaoxing_answer_parse.dart';
 import 'chaoxing_answer_types.dart';
 
 export 'chaoxing_answer_types.dart';
 
 class AnswerController {
   AnswerController({
-    required this.client,
-    required this.profile,
-    required this.apiKey,
+    this.client,
+    this.profile,
+    this.apiKey = '',
     required this.bridge,
+    this.bank,
     this.imageFetcher,
     this.concurrency = 2,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  final AiAnswerClient client;
-  final AiProfile profile;
+  /// AI 通道；只查题库时可为空（此时未命中直接记失败，不发假请求）。
+  final AiAnswerClient? client;
+  final AiProfile? profile;
   final String apiKey;
   final AnswerPageBridge bridge;
+
+  /// 题库（脚本源）查询；null = 未配置题库。命中即用，未命中走 AI。
+  final BankLookup? bank;
 
   /// 把题内图片 URL 抓成 data URL；返回 null 表示取不到（跳过该图）。
   final Future<String?> Function(String url)? imageFetcher;
@@ -162,47 +168,37 @@ class AnswerController {
     return AnswerClearResult(cleared: cleared, errors: errors);
   }
 
-  Future<List<QuestionSnapshot>> _extractQuestions() async {
-    final String? raw = await bridge.extract();
-    if (raw == null) return const <QuestionSnapshot>[];
-    Object? decoded;
-    try {
-      decoded = jsonDecode(raw);
-    } on FormatException {
-      // 页面没加载完 / 不在题目页时脚本可能拿到非 JSON：当作「没有题目」，
-      // 由上层提示用户，而不是把异常抛到 UI 崩掉整页。
-      return const <QuestionSnapshot>[];
-    }
-    if (decoded is! List) return const <QuestionSnapshot>[];
-    final List<QuestionSnapshot> out = <QuestionSnapshot>[];
-    for (final Object? e in decoded) {
-      if (e is! Map) continue;
-      final Map<String, Object?> m = e.cast<String, Object?>();
-      final List<AnswerOption> options = <AnswerOption>[
-        for (final Object? o in (m['options'] as List? ?? const <Object?>[]))
-          if (o is Map)
-            AnswerOption(
-              letter: (o['letter'] ?? '').toString(),
-              text: (o['text'] ?? '').toString(),
-            ),
-      ];
-      out.add(QuestionSnapshot(
-        index: (m['index'] as num?)?.toInt() ?? out.length + 1,
-        qid: (m['qid'] ?? '').toString(),
-        scope: (m['scope'] ?? '').toString(),
-        type: AnswerQuestionType.fromChaoxing((m['type'] ?? '').toString()),
-        stem: (m['stem'] ?? '').toString(),
-        options: options,
-        imageUrls: <String>[
-          for (final Object? u in (m['images'] as List? ?? const <Object?>[]))
-            if (u != null) u.toString(),
-        ],
-      ));
-    }
-    return out;
-  }
+  Future<List<QuestionSnapshot>> _extractQuestions() async =>
+      parseExtractedQuestions(await bridge.extract());
 
   Future<_Answered> _answerOne(QuestionSnapshot q) async {
+    // 1) 题库优先：命中直接用，省一次模型调用；题库异常按未命中处理，
+    //    不把「题库挂了」变成这一题失败——AI 兜底还在。
+    final BankLookup? lookup = bank;
+    if (lookup != null) {
+      try {
+        final QuestionAnswer? hit = await lookup(q);
+        if (hit != null && !hit.isFailure) {
+          return _Answered(
+              answer: hit.withSource(AnswerSourceKind.bank),
+              inputTokens: 0,
+              outputTokens: 0);
+        }
+      } on Exception {
+        // 落到 AI 分支。
+      }
+    }
+    // 2) AI 兜底。
+    final AiAnswerClient? ai = client;
+    final AiProfile? p = profile;
+    if (ai == null || p == null) {
+      return _Answered(
+        answer: QuestionAnswer.failure(
+            q.index, q.qid, '题库未命中，且没有配置 AI 兜底'),
+        inputTokens: 0,
+        outputTokens: 0,
+      );
+    }
     try {
       final List<String> images = <String>[];
       final Future<String?> Function(String)? fetcher = imageFetcher;
@@ -216,8 +212,8 @@ class AnswerController {
           }
         }
       }
-      final AiAnswerResult r = await client.complete(AiChatRequest(
-        profile: profile,
+      final AiAnswerResult r = await ai.complete(AiChatRequest(
+        profile: p,
         system: kAnswerSystemPrompt,
         userText: buildAnswerPrompt(q),
         imageDataUrls: images,
