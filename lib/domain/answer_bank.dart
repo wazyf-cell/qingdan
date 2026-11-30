@@ -212,7 +212,30 @@ String bankErrorText(Object? json, AnswerBankProfile p) {
     }
     return '';
   }
-  return pick(node);
+  final String fromNode = pick(node);
+  if (fromNode.isNotEmpty) return fromNode;
+  // 也有题库把失败原因放在根对象的 msg / message 里（Wan：code=0 时只给 msg）。
+  // 这不是答案字段，按状态消息处理；成功类的文案不拿来说事。
+  if (json is Map) {
+    for (final String key in <String>['msg', 'message', 'error']) {
+      final Object? value = json[key];
+      if (value is! String) continue;
+      final String text = value.trim();
+      if (text.isEmpty || _looksLikeOk(text)) continue;
+      return text;
+    }
+  }
+  return '';
+}
+
+/// 「查询成功」这类没有信息量的状态词，不当成失败原因显示。
+bool _looksLikeOk(String text) {
+  const List<String> ok = <String>['成功', 'ok', 'success', '查询完成'];
+  final String lower = text.toLowerCase();
+  for (final String word in ok) {
+    if (lower == word || lower == '$word！' || lower == '$word!') return true;
+  }
+  return false;
 }
 
 /// 题库把「令牌无效 / 次数用完」这类提示写进答案字段时，别把它当成答案填进卷子。
@@ -242,8 +265,11 @@ bool _looksLikeBankError(String answer) {
 
 /// 按 `a.b[0].c` 这类路径取节点；取不到返回 null。
 Object? digPath(Object? node, String path) {
+  // `.`（或空串）= 答案就在最外层，不往子节点走。Wan 这类题库是这种形态。
+  final String trimmed = path.trim();
+  if (trimmed.isEmpty || trimmed == '.') return node;
   Object? cur = node;
-  for (final String seg in path.split('.')) {
+  for (final String seg in trimmed.split('.')) {
     if (seg.isEmpty) continue;
     final RegExpMatch? m =
         RegExp(r'^([^\[\]]*)(?:\[(\d+)\])?$').firstMatch(seg);

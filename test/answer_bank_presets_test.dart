@@ -92,4 +92,25 @@ void main() {
     expect(zp.explanationField, 'msg');
     expect(zp.authHeader, 'Authorization');
   });
+
+  test('Wan 模板：数据路径 `.`、答案取最外层，请求体只带 title/type/options', () {
+    final BankSite wan = kBankSites
+        .firstWhere((BankSite s) => s.url == 'https://ocs.wanfory.top');
+    final AnswerBankProfile p = profileFromTemplate(wan, 'w1');
+    expect(p.dataPath, '.');
+    expect(p.answerField, 'answer');
+    expect(p.authHeader, isEmpty, reason: 'Wan 的令牌在地址里');
+    expect(p.url, contains('/api/answer/'));
+
+    const QuestionSnapshot q = QuestionSnapshot(
+      index: 1,
+      qid: '1',
+      type: AnswerQuestionType.single,
+      stem: '1 + 1 等于几',
+      options: <AnswerOption>[],
+    );
+    final Map<String, Object?> body = renderBankBody(p, q);
+    expect(body.keys.toSet(), <String>{'title', 'type', 'options'});
+    expect(body['title'], '1 + 1 等于几');
+  });
 }

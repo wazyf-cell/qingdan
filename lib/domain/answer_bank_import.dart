@@ -42,9 +42,13 @@ BankImport importAnswererWrapper(String raw, AnswerBankProfile base) {
   }
 
   String token = '';
-  String authHeader = base.authHeader;
+  // 配置里写了 headers 就以它为准：没找到鉴权头说明这份配置不需要令牌头，
+  // 别再沿用编辑页的默认 Authorization，免得用户填了令牌却发去一个没人看的头。
+  String authHeader = '';
+  bool sawHeaders = false;
   final Object? headers = json['headers'];
   if (headers is Map) {
+    sawHeaders = true;
     for (final MapEntry<Object?, Object?> e in headers.entries) {
       final String name = e.key.toString();
       final String value = e.value.toString();
@@ -56,6 +60,7 @@ BankImport importAnswererWrapper(String raw, AnswerBankProfile base) {
       }
     }
   }
+  if (!sawHeaders) authHeader = base.authHeader;
 
   String bodyTemplate = base.bodyTemplate;
   final Object? data = json['data'];
@@ -82,7 +87,23 @@ BankImport importAnswererWrapper(String raw, AnswerBankProfile base) {
       bodyTemplate = jsonEncode(rendered);
     }
   }
-  if (json['handler'] is String) {
+  // 响应形态：默认按「数据路径 + 字段名」取；若顶层 handler 明显是直接读 res.xxx
+  // （Wan 这类题库：`res.code === 1 ? [res.question, res.answer…]`），说明答案就在
+  // 最外层，把数据路径设成 `.` 并按 question / answer 取——照样不执行 handler。
+  String dataPath = base.dataPath;
+  String qField = base.questionField;
+  String aField = base.answerField;
+  String eField = base.explanationField;
+  final Object? topHandler = json['handler'];
+  final bool rootStyle = topHandler is String &&
+      RegExp(r'\bres\.(question|answer|code|msg)\b').hasMatch(topHandler);
+  if (rootStyle) {
+    dataPath = '.';
+    qField = 'question';
+    aField = 'answer';
+    eField = '';
+    notes.add('响应按最外层解析（题干 question、答案 answer）');
+  } else if (topHandler is String) {
     notes.add('响应 handler 不执行，已按标准契约用字段路径解析');
   }
 
@@ -97,6 +118,10 @@ BankImport importAnswererWrapper(String raw, AnswerBankProfile base) {
       method: ((json['method'] as String?) ?? base.method).toUpperCase(),
       bodyTemplate: bodyTemplate,
       authHeader: authHeader,
+      dataPath: dataPath,
+      questionField: qField,
+      answerField: aField,
+      explanationField: eField,
     ),
     token: token,
     warning: notes.join('；'),

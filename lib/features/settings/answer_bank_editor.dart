@@ -201,7 +201,7 @@ class _BankEditorPageState extends State<_BankEditorPage> {
           ExpansionTile(
             title: const Text('响应字段（非标准题库才需要改）'),
             children: <Widget>[
-              _field('数据路径', _dataPath, key: 'bank-data-path'),
+              _field('数据路径（答案在最外层填 .）', _dataPath, key: 'bank-data-path'),
               _field('题干字段', _qField, key: 'bank-q-field'),
               _field('答案字段', _aField, key: 'bank-a-field'),
               _field('解析字段', _eField, key: 'bank-e-field'),

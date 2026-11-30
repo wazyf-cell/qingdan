@@ -193,4 +193,42 @@ void main() {
     expect(body['suggestion_title'], '', reason: '未识别的占位符应清空');
     expect(body['title'], '质数是什么');
   });
+
+  test('Wan 形态：答案在最外层，导入后按 `.` + question/answer 解析', () {
+    const String raw = r'''[{"url":"https://ocs.wanfory.top/api/answer/tok-test",'''
+        r'''"name":"Wan题库","method":"post","contentType":"json",'''
+        r'''"headers":{"Content-Type":"application/json"},'''
+        r'''"data":{"title":"${title}","type":"${type}","options":"${options}",'''
+        r'''"images":{"handler":"return (env) => env.images || []"},'''
+        r'''"suggestion_title":"${suggestion_title}"},'''
+        r'''"handler":"return (res) => res.code === 1 ? [res.question, res.answer] : [res.msg, undefined]"}]''';
+    final BankImport imported = importAnswererWrapper(
+        raw, const AnswerBankProfile(id: 'w', name: '旧名', url: ''));
+    expect(imported.profile.url, 'https://ocs.wanfory.top/api/answer/tok-test');
+    expect(imported.profile.method, 'POST');
+    expect(imported.profile.dataPath, '.');
+    expect(imported.profile.answerField, 'answer');
+    expect(imported.profile.authHeader, '');
+    expect(imported.warning, contains('最外层'));
+
+    // 命中：code=1，题干/答案都在最外层。
+    final Map<String, Object?> body =
+        renderBankBody(imported.profile, _q('1 + 1 等于几'));
+    expect(body['title'], '1 + 1 等于几');
+    expect(body.containsKey('images'), isFalse);
+    final List<BankHit> hits = parseBankHits(<String, Object?>{
+      'code': 1,
+      'question': '1 + 1 等于几',
+      'answer': '2',
+    }, imported.profile);
+    expect(hits.single.answer, '2');
+
+    // 失败：code=0 只给 msg，原因要能拿出来（不当答案）。
+    const Map<String, Object?> failed = <String, Object?>{
+      'code': 0,
+      'msg': '额度不足',
+    };
+    expect(parseBankHits(failed, imported.profile), isEmpty);
+    expect(bankErrorText(failed, imported.profile), '额度不足');
+  });
 }

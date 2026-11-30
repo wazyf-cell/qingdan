@@ -118,8 +118,23 @@ const List<BankSite> kBankSites = <BankSite>[
   BankSite(
     name: 'Wan 的 OCSAI 题库',
     url: 'https://ocs.wanfory.top',
-    note: '注册后在「控制台」复制题库配置，用「导入 JSON」粘贴；DeepSeek + 联网搜题的托管题库。',
+    note: '注册后在「控制台」复制题库配置，用「导入 JSON」粘贴；DeepSeek + 联网搜题的托管题库。'
+        '配置里地址自带个人令牌（…/api/answer/一串十六进制），整段粘贴即可。',
     kind: BankSiteKind.jsonConfig,
+    // 契约来自控制台给出的 answererWrapper（2026-11-30 用户实测配置）：
+    // POST /api/answer/<令牌>，请求体 title/type/options；响应 {code, question, answer, msg}，
+    // 答案在最外层（code=1 时），所以数据路径是 `.`。
+    template: BankTemplate(
+      apiUrl: 'https://ocs.wanfory.top/api/answer/<把控制台地址里的令牌换成这里>',
+      bodyTemplate:
+          r'{"title": "${title}", "type": "${type}", "options": "${options}"}',
+      authHeader: '',
+      dataPath: '.',
+      answerField: 'answer',
+      explanationField: '',
+      hint: 'Wan 的令牌就在地址里（/api/answer/ 后面那串），不用另填；'
+          '响应按最外层解析（question / answer），失败原因在 msg。',
+    ),
   ),
   BankSite(
     name: 'ZError 在线题库',
