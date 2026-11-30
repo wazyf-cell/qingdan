@@ -121,7 +121,11 @@ class BankHit {
 }
 
 /// 按模板渲染请求体。模板里的替换位没写也不会崩：解析不出 JSON 就退回最小体。
-Map<String, Object?> renderBankBody(AnswerBankProfile p, QuestionSnapshot q) {
+///
+/// `${token}` 是给「令牌必须放在请求体里」的题库（言溪这类 `POST /query`
+/// 校验 body.token 的服务）用的；放在请求头里的令牌仍走 authHeader 那条路。
+Map<String, Object?> renderBankBody(AnswerBankProfile p, QuestionSnapshot q,
+    {String token = ''}) {
   final String template =
       p.bodyTemplate.trim().isEmpty ? kDefaultBankBody : p.bodyTemplate;
   final String options =
@@ -131,7 +135,12 @@ Map<String, Object?> renderBankBody(AnswerBankProfile p, QuestionSnapshot q) {
   final String rendered = template
       .replaceAll(r'${title}', _jsonEscape(q.stem))
       .replaceAll(r'${options}', _jsonEscape(options))
-      .replaceAll(r'${type}', _jsonEscape(q.type.label));
+      .replaceAll(r'${type}', _jsonEscape(q.type.label))
+      .replaceAll(r'${token}', _jsonEscape(token))
+      // 认不出的占位符（ocsjs 生态里还有 ${suggestion_title}、${images} 之类）
+      // 一律换成空串：原样发过去，服务端容易直接判请求非法。
+      .replaceAllMapped(
+          RegExp(r'\$\{[A-Za-z0-9_]+\}'), (Match _) => '');
   try {
     final Object? decoded = jsonDecode(rendered);
     if (decoded is Map) return decoded.cast<String, Object?>();
@@ -156,7 +165,7 @@ List<BankHit> parseBankHits(Object? json, AnswerBankProfile p) {
     if (entry is Map) {
       final Map<String, Object?> m = entry.cast<String, Object?>();
       final String answer = (m[p.answerField] ?? '').toString().trim();
-      if (answer.isEmpty) return;
+      if (answer.isEmpty || _looksLikeBankError(answer)) return;
       out.add(BankHit(
         question: (m[p.questionField] ?? '').toString(),
         answer: answer,
@@ -164,7 +173,7 @@ List<BankHit> parseBankHits(Object? json, AnswerBankProfile p) {
       ));
     } else if (entry is List && entry.length >= 2) {
       final String answer = entry[1].toString().trim();
-      if (answer.isEmpty) return;
+      if (answer.isEmpty || _looksLikeBankError(answer)) return;
       out.add(BankHit(question: entry[0].toString(), answer: answer));
     }
   }
@@ -177,6 +186,31 @@ List<BankHit> parseBankHits(Object? json, AnswerBankProfile p) {
     addHit(node);
   }
   return out;
+}
+
+/// 题库把「令牌无效 / 次数用完」这类提示写进答案字段时，别把它当成答案填进卷子。
+///
+/// 这些词条都是几家题库真实的错误文案（言溪：「凭证为空」「题库配置已经无效」；
+/// 常见：「次数已用完」「未找到答案」）。宁可这一题回落 AI，也不能填一句错误提示
+/// 到答题框里。
+const List<String> kBankErrorHints = <String>[
+  '凭证为空',
+  '配置错误',
+  '已经无效',
+  '配置过期',
+  '请登录题库',
+  '次数已用',
+  '次数不足',
+  '未找到答案',
+  '没有找到答案',
+  '请联系客服',
+];
+
+bool _looksLikeBankError(String answer) {
+  for (final String hint in kBankErrorHints) {
+    if (answer.contains(hint)) return true;
+  }
+  return false;
 }
 
 /// 按 `a.b[0].c` 这类路径取节点；取不到返回 null。
@@ -241,6 +275,10 @@ BankHit? pickBankHit(String stem, List<BankHit> hits,
   BankHit? best;
   double bestScore = 0;
   for (final BankHit h in hits) {
+    // 题库只回一条、且不带题干（ZError 这类 `{data:{code,data,msg}}` 形态）：
+    // 服务端已经做过匹配，这里没有可比的题干，按满分信它——否则这类题库
+    // 永远命中不了。错误文案在 parseBankHits 里已经滤掉。
+    if (normalizeBankStem(h.question).isEmpty) return h;
     final double score = stemSimilarity(want, normalizeBankStem(h.question));
     if (score > bestScore) {
       bestScore = score;

@@ -40,36 +40,45 @@ Future<AnswerSessionSetup> buildAnswerSession({
       profile == null ? '' : await profiles.keyOf(profile.id);
   final bool hasAi = profile != null && apiKey.isNotEmpty;
 
-  final AnswerBankProfile? bank = banks.hasActive ? banks.active : null;
+  // 多份题库一起上：按「优先 → 其余」的顺序依次查，第一份命中就用。
+  // 只想用一份，就把其余的在设置里停用——停用等于不查，不需要删配置。
+  final List<AnswerBankProfile> chain = banks.queryables;
   BankLookup? lookup;
-  if (bank != null) {
-    final String token = await banks.tokenOf(bank.id);
+  if (chain.isNotEmpty) {
+    final List<(AnswerBankProfile, String)> sources =
+        <(AnswerBankProfile, String)>[];
+    for (final AnswerBankProfile p in chain) {
+      sources.add((p, await banks.tokenOf(p.id)));
+    }
     final AnswerBankClient client = bankClient ?? AnswerBankClient();
-    bool reported = false;
+    final Set<String> reported = <String>{};
     lookup = (QuestionSnapshot q) async {
-      final BankSearchResult res = await client.search(bank, token, q);
-      if (res.hasError) {
-        // 题库不可用：交给 AI，不把这题判死；但**必须让用户看见一次**——
-        // 静默回落会让整场作答都标成「AI」，看起来像题库配置没生效。
-        if (!reported) {
-          reported = true;
-          onBankError?.call(res.error!);
+      for (final (AnswerBankProfile p, String token) in sources) {
+        final BankSearchResult res = await client.search(p, token, q);
+        if (res.hasError) {
+          // 某一库挂了不连累别的库：每份题库的错误只报一次，
+          // 静默回落会让整场作答都标成「AI」，看不出是哪份没生效。
+          if (reported.add(p.id)) {
+            final String who = p.name.trim().isEmpty ? '题库' : p.name.trim();
+            onBankError?.call('$who：${res.error}');
+          }
+          continue;
         }
-        return null;
+        final BankHit? hit = pickBankHit(q.stem, res.hits);
+        if (hit != null) return answerFromBank(q, hit);
       }
-      final BankHit? hit = pickBankHit(q.stem, res.hits);
-      if (hit == null) return null;
-      return answerFromBank(q, hit);
+      return null;
     };
   }
 
+  final bool hasBank = chain.isNotEmpty;
   // AI 兜底：题库存在时受开关控制；没有题库时它就是主通道，不受开关影响。
-  final bool useAi = hasAi && (bank == null || banks.aiFallback);
+  final bool useAi = hasAi && (!hasBank || banks.aiFallback);
   if (!useAi && lookup == null) {
     return const AnswerSessionSetup(
         message: '先配好题库，或在「设置 · AI 答题」里添加一份 AI 配置');
   }
-  if (!useAi && bank != null && !banks.aiFallback) {
+  if (!useAi && hasBank && !banks.aiFallback) {
     // 明确关了兜底：题库查不到就是失败，这一句写进说明里，别让用户以为是 bug。
     return AnswerSessionSetup(
       controller: AnswerController(
@@ -88,6 +97,8 @@ Future<AnswerSessionSetup> buildAnswerSession({
       bank: lookup,
       imageFetcher: imageFetcher,
     ),
-    message: bank == null ? null : '题库优先，未命中${useAi ? '交给 AI' : '记失败'}',
+    message: hasBank
+        ? '题库优先（${chain.length} 份），未命中${useAi ? '交给 AI' : '记失败'}'
+        : null,
   );
 }

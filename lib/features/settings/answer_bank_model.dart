@@ -43,6 +43,27 @@ class AnswerBankModel extends ChangeNotifier {
   /// 当前是否有一份启用的题库可查。
   bool get hasActive => active?.enabled == true && active!.url.trim().isNotEmpty;
 
+  /// 真正参与查题的题库，按查询顺序排列：优先的那份排最前，其余按列表顺序。
+  ///
+  /// 多份可以同时用——依次查，第一份命中就用；只想用一份就把别的停用。
+  List<AnswerBankProfile> get queryables {
+    final List<AnswerBankProfile> on = <AnswerBankProfile>[
+      for (final AnswerBankProfile p in banks)
+        if (p.enabled && p.url.trim().isNotEmpty) p,
+    ];
+    final String? id = activeId;
+    if (id == null || on.length < 2) return on;
+    on.sort((AnswerBankProfile a, AnswerBankProfile b) {
+      if (a.id == id) return -1;
+      if (b.id == id) return 1;
+      return banks.indexOf(a).compareTo(banks.indexOf(b));
+    });
+    return on;
+  }
+
+  /// 是否至少有一份可查的题库。
+  bool get hasQueryable => queryables.isNotEmpty;
+
   Future<void> load() async {
     final SharedPreferences p = await _instance();
     final String? raw = p.getString(kProfilesKey);

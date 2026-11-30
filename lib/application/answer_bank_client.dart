@@ -65,7 +65,7 @@ class AnswerBankClient {
       url: uri,
       method: p.method.toUpperCase() == 'GET' ? 'GET' : 'POST',
       headers: headers,
-      body: renderBankBody(p, q),
+      body: renderBankBody(p, q, token: token),
     );
     try {
       final AiHttpReply reply =

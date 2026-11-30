@@ -19,7 +19,10 @@ import 'answer_bank_model.dart';
 
 /// 打开编辑页；[profile] 为 null 表示新建。
 Future<void> showAnswerBankEditor(BuildContext context,
-    {AnswerBankProfile? profile, AnswerBankClient? client}) {
+    {AnswerBankProfile? profile,
+    AnswerBankClient? client,
+    bool asNew = false,
+    String hint = ''}) {
   final AnswerBankModel model = context.read<AnswerBankModel>();
   final AnswerBankProfile draft = profile ??
       AnswerBankProfile(
@@ -30,7 +33,8 @@ Future<void> showAnswerBankEditor(BuildContext context,
   return Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (BuildContext _) => _BankEditorPage(
       draft: draft,
-      isNew: profile == null,
+      isNew: profile == null || asNew,
+      hint: hint,
       client: client ?? AnswerBankClient(),
     ),
   ));
@@ -41,10 +45,14 @@ class _BankEditorPage extends StatefulWidget {
     required this.draft,
     required this.isNew,
     required this.client,
+    this.hint = '',
   });
 
   final AnswerBankProfile draft;
   final bool isNew;
+
+  /// 从站点模板进来时的一句提示（令牌怎么放、契约要点），只在新建时显示。
+  final String hint;
   final AnswerBankClient client;
 
   @override
@@ -134,6 +142,21 @@ class _BankEditorPageState extends State<_BankEditorPage> {
       body: ListView(
         padding: const EdgeInsets.all(AppDimens.s16),
         children: <Widget>[
+          if (widget.hint.isNotEmpty) ...<Widget>[
+            Container(
+              key: const ValueKey<String>('bank-hint'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppDimens.s12),
+              decoration: BoxDecoration(
+                color: colors.surfaceHigh,
+                borderRadius: BorderRadius.circular(AppDimens.radiusMobile),
+              ),
+              child: Text(widget.hint,
+                  style: AppTypography.meta
+                      .copyWith(color: colors.textSecondary, height: 1.4)),
+            ),
+            const SizedBox(height: AppDimens.s12),
+          ],
           _field('名称', _name, key: 'bank-name'),
           _field('题库地址（POST 到 /search 这类接口）', _url,
               key: 'bank-url', hint: 'https://example.com/search'),
@@ -153,7 +176,7 @@ class _BankEditorPageState extends State<_BankEditorPage> {
             ],
           ),
           const SizedBox(height: AppDimens.s12),
-          Text('请求体模板（${r"${title}"} / ${r"${options}"} / ${r"${type}"} 会被替换）',
+          Text('请求体模板（${r"${title}"} / ${r"${options}"} / ${r"${type}"} / ${r"${token}"} 会被替换）',
               style: AppTypography.meta.copyWith(color: colors.textSecondary)),
           const SizedBox(height: AppDimens.s4),
           TextField(

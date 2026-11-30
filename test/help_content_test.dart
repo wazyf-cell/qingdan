@@ -28,13 +28,14 @@ void main() {
     '四个页签',
     '清单',
     '学习通',
+    '学习通答题',
     '课表',
     '声明与边界',
     '同步',
     '提醒',
   ];
 
-  testWidgets('411dp：七节标题齐全且不溢出', (WidgetTester tester) async {
+  testWidgets('411dp：八节标题齐全且不溢出', (WidgetTester tester) async {
     await pumpHelp(tester, width: 411);
     expect(find.byKey(const ValueKey<String>('help-page')), findsOneWidget);
     for (final String title in chapterTitles) {
@@ -42,7 +43,7 @@ void main() {
     }
   });
 
-  testWidgets('1280dp：同样七节（双端各 pump 一次）',
+  testWidgets('1280dp：同样八节（双端各 pump 一次）',
       (WidgetTester tester) async {
     await pumpHelp(tester, width: 1280);
     for (final String title in chapterTitles) {
@@ -67,6 +68,13 @@ void main() {
       '把卡片往左拖（从右往左滑）',
       '不写进应用数据库、不参与设备间同步',
       '点卡片不会跳转超星',
+      // 答题（`chaoxing_answer_session.dart` / `answer_bank_section.dart`）
+      '题库优先、AI 兜底',
+      '题库查不到时交给 AI',
+      'answererWrapper',
+      '1 + 1 等于几',
+      '置信度低的题标「待确认」',
+      '不自动提交',
       // 课表（`course_setup.dart` / `week_picker_sheet.dart` / `schedule_file.dart`）
       '长按那一周 = 把它设为本周',
       '课程没有回收站',

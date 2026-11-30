@@ -147,4 +147,91 @@ void main() {
     expect(errors, hasLength(1));
     expect(errors.single, contains('题库请求失败'));
   });
+
+  test('多份题库依次查：第一份没收录，第二份命中就用', () async {
+    final _Route route = _Route(<String, String>{'http://127.0.0.1:1/b': 'B'});
+    final AnswerBankModel banks = AnswerBankModel(secure: InMemorySecureStore());
+    await banks.load();
+    await banks.upsert(const AnswerBankProfile(
+        id: 'a', name: '甲库', url: 'http://127.0.0.1:1/a'));
+    await banks.upsert(const AnswerBankProfile(
+        id: 'b', name: '乙库', url: 'http://127.0.0.1:1/b'));
+
+    final AnswerSessionSetup setup = await buildAnswerSession(
+      profiles: AnswerProfilesModel(secure: InMemorySecureStore()),
+      banks: banks,
+      bridge: _Bridge(),
+      bankClient: AnswerBankClient(transport: route),
+    );
+    final QuestionAnswer? answer = await setup.controller!.bank!(_planet);
+    expect(answer, isNotNull);
+    expect(answer!.letters, <String>['B']);
+    expect(route.seen, <String>['http://127.0.0.1:1/a', 'http://127.0.0.1:1/b']);
+    expect(setup.message, contains('2 份'));
+  });
+
+  test('多份题库：挂掉的那份报错一次，不影响后面的库作答', () async {
+    final _Route route = _Route(<String, String>{'http://127.0.0.1:2/b': 'A'});
+    final AnswerBankModel banks = AnswerBankModel(secure: InMemorySecureStore());
+    await banks.load();
+    await banks.upsert(const AnswerBankProfile(
+        id: 'a', name: '甲库', url: 'http://127.0.0.1:2/a'));
+    await banks.upsert(const AnswerBankProfile(
+        id: 'b', name: '乙库', url: 'http://127.0.0.1:2/b'));
+
+    final List<String> errors = <String>[];
+    final AnswerSessionSetup setup = await buildAnswerSession(
+      profiles: AnswerProfilesModel(secure: InMemorySecureStore()),
+      banks: banks,
+      bridge: _Bridge(),
+      bankClient: AnswerBankClient(transport: route),
+      onBankError: errors.add,
+    );
+    final QuestionAnswer? one = await setup.controller!.bank!(_planet);
+    final QuestionAnswer? two = await setup.controller!.bank!(_planet);
+    expect(one?.letters, <String>['A']);
+    expect(two?.letters, <String>['A']);
+    expect(errors, hasLength(1));
+    expect(errors.single, startsWith('甲库：'));
+  });
+}
+
+const QuestionSnapshot _planet = QuestionSnapshot(
+  index: 1,
+  qid: '101',
+  type: AnswerQuestionType.single,
+  stem: '太阳系中体积最大的行星是？',
+  options: <AnswerOption>[
+    AnswerOption(letter: 'A', text: '木星'),
+    AnswerOption(letter: 'B', text: '土星'),
+  ],
+);
+
+/// 按 url 分流的假题库：没登记 url 的请求当网络错误。
+class _Route implements AiTransport {
+  _Route(this.hits);
+
+  final Map<String, String> hits;
+  final List<String> seen = <String>[];
+
+  @override
+  Future<AiHttpReply> send(AiHttpRequest request,
+      {Duration timeout = const Duration(seconds: 60)}) async {
+    final String url = request.url.toString();
+    seen.add(url);
+    final String? answer = hits[url];
+    if (answer == null) throw Exception('connect failed');
+    return AiHttpReply(
+      statusCode: 200,
+      body: jsonEncode(<String, Object?>{
+        'code': 0,
+        'data': <Object?>[
+          <String, Object?>{
+            'question': '太阳系中体积最大的行星是？',
+            'answer': answer,
+          },
+        ],
+      }),
+    );
+  }
 }

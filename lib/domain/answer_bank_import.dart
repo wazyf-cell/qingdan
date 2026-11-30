@@ -26,8 +26,20 @@ class BankImport {
 /// 解析一段 answererWrapper JSON；不是 JSON 对象时抛 [FormatException]。
 BankImport importAnswererWrapper(String raw, AnswerBankProfile base) {
   final Object? decoded = jsonDecode(raw);
-  if (decoded is! Map) throw const FormatException('不是一个 JSON 对象');
-  final Map<String, Object?> json = decoded.cast<String, Object?>();
+  // ocsjs 的「题库配置」在生态里两种写法都有：单对象，和一个只放一份配置的数组
+  // （ZError 的官方示例就是数组）。数组里多份时取第一份，并在提示里说清。
+  final List<String> notes = <String>[];
+  Map<String, Object?> json;
+  if (decoded is Map) {
+    json = decoded.cast<String, Object?>();
+  } else if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+    json = (decoded.first as Map).cast<String, Object?>();
+    if (decoded.length > 1) {
+      notes.add('配置数组里有 ${decoded.length} 份，只导入了第一份');
+    }
+  } else {
+    throw const FormatException('不是一个 JSON 对象');
+  }
 
   String token = '';
   String authHeader = base.authHeader;
@@ -45,7 +57,6 @@ BankImport importAnswererWrapper(String raw, AnswerBankProfile base) {
     }
   }
 
-  final List<String> notes = <String>[];
   String bodyTemplate = base.bodyTemplate;
   final Object? data = json['data'];
   if (data is Map) {
@@ -56,8 +67,15 @@ BankImport importAnswererWrapper(String raw, AnswerBankProfile base) {
       if (value is String) {
         rendered[key] = value;
       } else if (value is Map && value['handler'] is String) {
-        rendered[key] = _placeholderFor(key);
-        notes.add('请求体字段 `$key` 的 handler 已换成占位符');
+        final String placeholder = _placeholderFor(key);
+        if (placeholder.isEmpty) {
+          // 认不出的 handler 字段（图片数组、建议题干这类）直接不发：
+          // 发一个空串过去，服务端会按错误类型拒绝整次查询。
+          notes.add('请求体字段 `$key` 无法静态表达，已略过');
+        } else {
+          rendered[key] = placeholder;
+          notes.add('请求体字段 `$key` 的 handler 已换成占位符');
+        }
       }
     }
     if (rendered.isNotEmpty) {

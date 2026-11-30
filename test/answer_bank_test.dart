@@ -124,4 +124,73 @@ void main() {
     expect(() => importAnswererWrapper('not json', _p),
         throwsA(isA<FormatException>()));
   });
+
+  test(r'请求体里的 ${token} 占位会被替换：令牌放 body 的题库也能用', () {
+    const AnswerBankProfile p = AnswerBankProfile(
+      id: 'b2',
+      name: '言溪',
+      url: 'https://tk.enncy.cn/query',
+      bodyTemplate:
+          r'{"question": "${title}", "options": "${options}", "token": "${token}"}',
+    );
+    final Map<String, Object?> body = renderBankBody(p, _q('质数是什么'),
+        token: 'tok-123');
+    expect(body['token'], 'tok-123');
+    expect(body['question'], '质数是什么');
+  });
+
+  test('只回一条、不带题干的响应（ZError 形态）算命中', () {
+    const AnswerBankProfile p = AnswerBankProfile(
+      id: 'ze',
+      name: 'ZError',
+      url: 'https://api.zaizhexue.top/api/query',
+      answerField: 'data',
+      explanationField: 'msg',
+    );
+    final Object? json = jsonDecode(
+        '{"success":true,"data":{"code":1,"data":"B","msg":"来自题库。。。"}}');
+    final List<BankHit> hits = parseBankHits(json, p);
+    expect(hits, hasLength(1));
+    expect(hits.single.answer, 'B');
+    expect(hits.single.explanation, '来自题库。。。');
+    final BankHit? hit = pickBankHit('太阳系中体积最大的行星是？', hits);
+    expect(hit?.answer, 'B');
+  });
+
+  test('题库把「凭证为空 / 配置无效」写进 answer 时不当作答案', () {
+    const AnswerBankProfile p = AnswerBankProfile(
+      id: 'b3',
+      name: '言溪',
+      url: 'https://tk.enncy.cn/query',
+    );
+    final Object? json = jsonDecode(
+        '{"code":0,"data":{"question":"1+1","answer":"凭证为空或者配置错误，请自行检查或者联系客服查看。"}}');
+    expect(parseBankHits(json, p), isEmpty);
+  });
+
+  test('导入 ocsjs 数组形态（ZError 官方示例是数组），未知占位符渲染成空串', () {
+    const String raw = r'''[{"name":"ZE题库","homepage":"https://tiku.zerror.cc/",'''
+        r'''"url":"https://api.zaizhexue.top/api/query","method":"post",'''
+        r'''"type":"GM_xmlhttpRequest","data":{"v":"2","title":"${title}",'''
+        r'''"options":"${options}","type":"${type}",'''
+        r'''"images":{"handler":"return (env) => env.images"},'''
+        r'''"suggestion_title":"${suggestion_title}"},'''
+        r'''"headers":{"Content-Type":"application/json",'''
+        r'''"Authorization":"Bearer abc"},"handler":"return (res)=>res"}]''';
+    final BankImport imported =
+        importAnswererWrapper(raw, const AnswerBankProfile(
+            id: 'z', name: '旧名字', url: ''));
+    expect(imported.profile.name, 'ZE题库');
+    expect(imported.profile.url, 'https://api.zaizhexue.top/api/query');
+    expect(imported.profile.method, 'POST');
+    expect(imported.profile.authHeader, 'Authorization');
+    expect(imported.token, 'Bearer abc');
+    expect(imported.warning, contains('images'));
+
+    final Map<String, Object?> body = renderBankBody(
+        imported.profile, _q('质数是什么'), token: '');
+    expect(body.containsKey('images'), isFalse);
+    expect(body['suggestion_title'], '', reason: '未识别的占位符应清空');
+    expect(body['title'], '质数是什么');
+  });
 }

@@ -57,6 +57,35 @@ void main() {
     expect(find.byKey(const ValueKey<String>('bank-set-b1')), findsOneWidget);
   });
 
+  testWidgets('题库节：多份启用写明查题顺序，开关能单独停用一份',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final AnswerBankModel model = AnswerBankModel(secure: InMemorySecureStore());
+    await model.load();
+    await model.upsert(const AnswerBankProfile(
+        id: 'b1', name: '甲库', url: 'http://127.0.0.1:18081/a'));
+    await model.upsert(const AnswerBankProfile(
+        id: 'b2', name: '乙库', url: 'http://127.0.0.1:18081/b'));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: Scaffold(
+        body: ChangeNotifierProvider<AnswerBankModel>.value(
+          value: model,
+          child: const SingleChildScrollView(child: AnswerBankSection()),
+        ),
+      ),
+    ));
+
+    expect(find.byKey(const ValueKey<String>('bank-set-sites')), findsOneWidget);
+    expect(find.textContaining('查题顺序：甲库 → 乙库'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('bank-set-enabled-b1')));
+    await tester.pumpAndSettle();
+    expect(model.banks.first.enabled, isFalse);
+    expect(find.textContaining('查题顺序：乙库'), findsOneWidget);
+  });
+
   test('关闭 AI 兜底会落盘，重启后仍是关', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final AnswerBankModel first = AnswerBankModel(secure: InMemorySecureStore());
@@ -67,5 +96,35 @@ void main() {
     final AnswerBankModel second = AnswerBankModel(secure: InMemorySecureStore());
     await second.load();
     expect(second.aiFallback, isFalse);
+  });
+
+  testWidgets('常见题库弹层：有契约的站点给「模板」按钮，点开预填编辑页',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final AnswerBankModel model = AnswerBankModel(secure: InMemorySecureStore());
+    await model.load();
+
+    // 弹层与编辑页都是新路由：Provider 要挂在 MaterialApp 之上（真机就是这样），
+    // 挂在 home 里面的话路由读不到。
+    await tester.pumpWidget(ChangeNotifierProvider<AnswerBankModel>.value(
+      value: model,
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: SingleChildScrollView(child: AnswerBankSection()),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.byKey(const ValueKey<String>('bank-set-sites')));
+    await tester.pumpAndSettle();
+    final Finder tpl =
+        find.byKey(const ValueKey<String>('bank-site-template-题库宝（言溪题库）'));
+    expect(tpl, findsOneWidget);
+
+    await tester.tap(tpl);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('bank-hint')), findsOneWidget);
+    expect(find.text('https://tk.enncy.cn/query'), findsOneWidget);
   });
 }

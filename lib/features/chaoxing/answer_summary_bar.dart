@@ -28,6 +28,12 @@ class AnswerSummaryBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppColors colors = AppColors.of(context);
     final AnswerSessionSummary s = result.summary;
+    // 来源统计：题库配了却一条没命中时，这行会直接暴露出来——不然界面上
+    // 全是 AI，用户只会以为「题库没生效」，看不出是请求失败还是真没收录。
+    final int bankCount = result.answers
+        .where((QuestionAnswer a) => a.source == AnswerSourceKind.bank)
+        .length;
+    final int aiCount = result.answers.length - bankCount;
     return Container(
       key: const ValueKey<String>('answer-summary'),
       width: double.infinity,
@@ -39,6 +45,7 @@ class AnswerSummaryBar extends StatelessWidget {
           Expanded(
             child: Text(
               '成功 ${s.succeeded} · 待确认 ${s.pending} · 失败 ${s.failed}'
+              ' · 题库 $bankCount · AI $aiCount'
               ' · 用时 ${_elapsed(s.elapsed)} · ${s.totalTokens} tokens',
               key: const ValueKey<String>('answer-summary-text'),
               style: AppTypography.meta.copyWith(color: colors.textPrimary),
