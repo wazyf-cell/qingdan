@@ -4,7 +4,9 @@
 /// 错误串只带状态码与异常类型，不把令牌拼进去。
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:qingdan/domain/ai_chat_protocol.dart';
 import 'package:qingdan/domain/answer_bank.dart';
@@ -14,10 +16,14 @@ import 'ai_answer_client.dart' show AiHttpReply, AiTransport, IoAiTransport;
 
 /// 一次查询的结果：命中列表，或一条可直接展示的错误。
 class BankSearchResult {
-  const BankSearchResult({this.hits = const <BankHit>[], this.error});
+  const BankSearchResult({this.hits = const <BankHit>[], this.error, this.notice});
 
   final List<BankHit> hits;
   final String? error;
+
+  /// 题库自己说明了「为什么没答案」（凭证为空、次数用完…），但没给可用答案。
+  /// 只用于展示，不会被当成答案；也说明这次请求是通的。
+  final String? notice;
 
   bool get hasError => error != null;
   bool get isEmpty => hits.isEmpty;
@@ -74,7 +80,14 @@ class AnswerBankClient {
         return BankSearchResult(error: '题库返回 ${reply.statusCode}');
       }
       final Object? json = jsonDecode(reply.body);
-      return BankSearchResult(hits: parseBankHits(json, p));
+      final List<BankHit> hits = parseBankHits(json, p);
+      if (hits.isNotEmpty) return BankSearchResult(hits: hits);
+      final String why = bankErrorText(json, p);
+      return BankSearchResult(notice: why.isEmpty ? null : why);
+    } on TimeoutException {
+      return const BankSearchResult(error: '题库超时（20 秒没响应）');
+    } on SocketException {
+      return const BankSearchResult(error: '连不上题库（域名、端口或网络不通）');
     } on FormatException {
       return const BankSearchResult(error: '题库响应不是 JSON');
     } on Exception catch (e) {

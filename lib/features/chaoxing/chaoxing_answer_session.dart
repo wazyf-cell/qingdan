@@ -66,6 +66,13 @@ Future<AnswerSessionSetup> buildAnswerSession({
         }
         final BankHit? hit = pickBankHit(q.stem, res.hits);
         if (hit != null) return answerFromBank(q, hit);
+        // 没命中、但题库自己说了原因（凭证为空 / 次数用完）：说一次，
+        // 否则整卷都静默走 AI，用户看不出是令牌或额度的问题。
+        final String? why = res.notice;
+        if (why != null && why.trim().isNotEmpty && reported.add(p.id)) {
+          final String who = p.name.trim().isEmpty ? '题库' : p.name.trim();
+          onBankError?.call('$who：${why.trim()}');
+        }
       }
       return null;
     };

@@ -194,7 +194,27 @@ void main() {
     expect(errors, hasLength(1));
     expect(errors.single, startsWith('甲库：'));
   });
+
+  test('题库通了但令牌无效：不算命中，原话只报一次，整卷回落 AI', () async {
+    final AnswerBankModel banks = AnswerBankModel(secure: InMemorySecureStore());
+    await banks.load();
+    await banks.upsert(_bank);
+
+    final List<String> errors = <String>[];
+    final AnswerSessionSetup setup = await buildAnswerSession(
+      profiles: AnswerProfilesModel(secure: InMemorySecureStore()),
+      banks: banks,
+      bridge: _Bridge(),
+      bankClient: AnswerBankClient(transport: _Notice()),
+      onBankError: errors.add,
+    );
+    expect(await setup.controller!.bank!(_planet), isNull);
+    expect(await setup.controller!.bank!(_planet), isNull);
+    expect(errors, hasLength(1), reason: '每份题库只报一次');
+    expect(errors.single, contains('凭证为空'));
+  });
 }
+
 
 const QuestionSnapshot _planet = QuestionSnapshot(
   index: 1,
@@ -206,6 +226,23 @@ const QuestionSnapshot _planet = QuestionSnapshot(
     AnswerOption(letter: 'B', text: '土星'),
   ],
 );
+
+/// 题库通了、但用答案字段回「凭证为空」这类话：没有可用答案，要带原话回来。
+class _Notice implements AiTransport {
+  @override
+  Future<AiHttpReply> send(AiHttpRequest request,
+          {Duration timeout = const Duration(seconds: 60)}) async =>
+      AiHttpReply(
+        statusCode: 200,
+        body: jsonEncode(<String, Object?>{
+          'code': 0,
+          'data': <String, Object?>{
+            'question': '太阳系中体积最大的行星是？',
+            'answer': '凭证为空或者配置错误',
+          },
+        }),
+      );
+}
 
 /// 按 url 分流的假题库：没登记 url 的请求当网络错误。
 class _Route implements AiTransport {

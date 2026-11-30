@@ -188,6 +188,33 @@ List<BankHit> parseBankHits(Object? json, AnswerBankProfile p) {
   return out;
 }
 
+/// 响应里「说明为什么没答案」的那句话（凭证为空、次数已用完…）；没有就返回空串。
+///
+/// 只用来把失败原因说给用户听：这些文案仍会被 [parseBankHits] 滤掉，不会填进卷子。
+String bankErrorText(Object? json, AnswerBankProfile p) {
+  final Object? node = digPath(json, p.dataPath);
+  String pick(Object? entry) {
+    if (entry is Map) {
+      final Map<String, Object?> m = entry.cast<String, Object?>();
+      final String answer = (m[p.answerField] ?? '').toString().trim();
+      if (answer.isNotEmpty && _looksLikeBankError(answer)) return answer;
+    } else if (entry is List && entry.length >= 2) {
+      final String answer = entry[1].toString().trim();
+      if (answer.isNotEmpty && _looksLikeBankError(answer)) return answer;
+    }
+    return '';
+  }
+
+  if (node is List) {
+    for (final Object? e in node) {
+      final String text = pick(e);
+      if (text.isNotEmpty) return text;
+    }
+    return '';
+  }
+  return pick(node);
+}
+
 /// 题库把「令牌无效 / 次数用完」这类提示写进答案字段时，别把它当成答案填进卷子。
 ///
 /// 这些词条都是几家题库真实的错误文案（言溪：「凭证为空」「题库配置已经无效」；

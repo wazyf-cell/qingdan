@@ -283,7 +283,12 @@ class _BankEditorPageState extends State<_BankEditorPage> {
       if (res.hasError) {
         _note = '失败：${res.error}';
       } else if (res.isEmpty) {
-        _note = '连通了，但没返回可用答案（检查数据路径与答案字段）';
+        final String why = (res.notice ?? '').trim();
+        // 题库明确回了「凭证为空 / 次数已用完」这类话：请求是通的，问题在配置或额度，
+        // 把这句原话给用户看，比笼统的「没返回可用答案」有用。
+        _note = why.isEmpty
+            ? '连通了，但没返回可用答案（检查数据路径与答案字段）'
+            : '题库回话「$why」——检查令牌、额度或数据路径';
       } else {
         final BankHit hit = res.hits.first;
         _note = '连通正常 · 返回 ${res.hits.length} 条\n'

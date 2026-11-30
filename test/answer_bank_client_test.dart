@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -7,6 +9,18 @@ import 'package:qingdan/application/answer_bank_client.dart';
 import 'package:qingdan/domain/ai_chat_protocol.dart';
 import 'package:qingdan/domain/answer_bank.dart';
 import 'package:qingdan/domain/answer_models.dart';
+
+class _ThrowingTransport implements AiTransport {
+  _ThrowingTransport(this.error);
+
+  final Exception error;
+
+  @override
+  Future<AiHttpReply> send(AiHttpRequest request,
+      {Duration timeout = const Duration(seconds: 60)}) async {
+    throw error;
+  }
+}
 
 class _FakeTransport implements AiTransport {
   _FakeTransport(this.statusCode, this.body);
@@ -86,5 +100,35 @@ void main() {
     final BankSearchResult res = await client.probe(_p, '');
     expect(res.hasError, isFalse);
     expect('${t.last!.body['question']}', kBankProbeQuestion.stem);
+  });
+
+  test('题库用答案字段回「凭证为空」时不算答案，但把原话带回来给用户看', () async {
+    final _FakeTransport t = _FakeTransport(
+      200,
+      jsonEncode(<String, Object?>{
+        'code': 0,
+        'data': <String, Object?>{
+          'question': '下列哪个是质数？',
+          'answer': '凭证为空或者配置错误',
+        },
+      }),
+    );
+    final AnswerBankClient client = AnswerBankClient(transport: t);
+    final BankSearchResult res = await client.search(_p, '', _q);
+
+    expect(res.hasError, isFalse, reason: '请求是通的，只是没答案');
+    expect(res.hits, isEmpty);
+    expect(res.notice, contains('凭证为空'));
+  });
+
+  test('超时与连不上分别给可读原因，不是裸异常类型', () async {
+    final AnswerBankClient slow = AnswerBankClient(
+        transport: _ThrowingTransport(TimeoutException('slow')));
+    expect((await slow.search(_p, '', _q)).error, contains('超时'));
+
+    final AnswerBankClient down = AnswerBankClient(
+        transport: _ThrowingTransport(
+            const SocketException('Connection refused')));
+    expect((await down.search(_p, '', _q)).error, contains('连不上题库'));
   });
 }
