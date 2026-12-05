@@ -4,6 +4,7 @@ import '../domain/field_change.dart';
 import '../domain/ids.dart';
 import '../domain/op_log_entry.dart';
 import '../domain/task.dart';
+import 'in_chunks.dart';
 import 'op_log_writer.dart';
 import 'row_diff.dart';
 
@@ -30,6 +31,29 @@ class SubtaskDao {
       orderBy: 'sort_order ASC',
     );
     return [for (final Map<String, Object?> r in rows) Subtask.fromMap(r)];
+  }
+
+  /// 一批父任务的子任务，按 task_id 分组（批 2①）。
+  ///
+  /// 行内 ◐n/m 以前对每个任务各发一条查询：30 条任务 = 30 次往返，每次
+  /// `load()` 都重来。这里改成一条 IN 查询；SQLite 的变量上限是 999，
+  /// 超了按 [kInChunkSize] 分片（自用数据量远到不了，但截断会静默少数据，
+  /// 不如一次写对）。
+  Future<Map<String, List<Subtask>>> findByTasks(List<String> taskIds) async {
+    final Map<String, List<Subtask>> grouped = <String, List<Subtask>>{};
+    for (final List<String> chunk in inChunks(taskIds)) {
+      final List<Map<String, Object?>> rows = await _db.query(
+        'subtasks',
+        where: 'task_id IN (${List<String>.filled(chunk.length, '?').join(',')})',
+        whereArgs: chunk,
+        orderBy: 'sort_order ASC',
+      );
+      for (final Map<String, Object?> r in rows) {
+        final Subtask s = Subtask.fromMap(r);
+        (grouped[s.taskId] ??= <Subtask>[]).add(s);
+      }
+    }
+    return grouped;
   }
 
   Future<Subtask?> findById(String id) async {

@@ -32,7 +32,11 @@ import 'sync_fakes.dart';
 /// 2. 弹层/对话框按钮的 `onSelected` 跑在路由 pop 的 await 续体里，同样必须真实
 ///    异步区点并等（400ms 是给菜单退场动画留的，260ms 时回收站那条点了没反应）。
 class TasksHarness {
-  TasksHarness();
+  TasksHarness({this.useCaseFactory});
+
+  /// 失败路径用：换成会抛的子类（`task_pane_error_feedback_test.dart`）。
+  /// 默认 null = 真用例。
+  final TaskUseCase Function(AppServices services)? useCaseFactory;
 
   late Database db;
   late TaskListUseCase listUseCase;
@@ -63,7 +67,7 @@ class TasksHarness {
     );
     final AppServices services = AppServices(db: db);
     listUseCase = TaskListUseCase(services);
-    taskUseCase = TaskUseCase(services);
+    taskUseCase = useCaseFactory?.call(services) ?? TaskUseCase(services);
     // 数据全在这里（真实异步区）造好，再 load()：顺序反了 chip 与角标计数就是旧的。
     final TaskList grad = await listUseCase.create(name: '毕设', sortOrder: 1);
     gradId = grad.id;

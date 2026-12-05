@@ -1,5 +1,4 @@
 import 'package:qingdan/application/task_use_case.dart';
-import 'package:qingdan/domain/tag.dart';
 import 'package:qingdan/domain/task.dart';
 import 'package:qingdan/domain/task_list.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
@@ -65,23 +64,23 @@ class PaneAnnotations {
   final Map<String, int> tagCounts;
 }
 
-/// 逐行查子任务进度与标签数（行内 ◐n/m 与标签计数）。全部走用例层，不碰 DAO。
+/// 行内标注（子任务进度 ◐n/m 与标签计数）。全部走用例层，不碰 DAO。
+///
+/// 批 2①：以前逐任务各发 2 条查询（30 条任务 = 60 次往返，每次 `load()` 重来）。
+/// 现在两条批量查询搞定，语义一字未变——没有子任务/标签的任务仍不进 map。
 Future<PaneAnnotations> loadAnnotations(
   TaskUseCase useCase,
   List<Task> tasks,
 ) async {
-  final Map<String, List<int>> progress = <String, List<int>>{};
-  final Map<String, int> tags = <String, int>{};
-  for (final Task t in tasks) {
-    final List<Subtask> subs = await useCase.findSubtasks(t.id);
-    if (subs.isNotEmpty) {
-      progress[t.id] = <int>[
-        subs.where((Subtask s) => s.completed).length,
-        subs.length,
-      ];
-    }
-    final List<Tag> taskTags = await useCase.findTagsOf(t.id);
-    if (taskTags.isNotEmpty) tags[t.id] = taskTags.length;
+  if (tasks.isEmpty) {
+    return const PaneAnnotations(
+      subtaskProgress: <String, List<int>>{},
+      tagCounts: <String, int>{},
+    );
   }
+  final List<String> ids = <String>[for (final Task t in tasks) t.id];
+  final Map<String, List<int>> progress =
+      await useCase.subtaskProgressFor(ids);
+  final Map<String, int> tags = await useCase.tagCountsFor(ids);
   return PaneAnnotations(subtaskProgress: progress, tagCounts: tags);
 }

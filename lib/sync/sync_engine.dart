@@ -34,11 +34,17 @@ import 'sync_state_writer.dart';
 
 /// 同步引擎。一个实例绑定一台设备的本地库；可复用（每次 [sync] 独立）。
 class SyncEngine {
-  SyncEngine({required SyncBackend backend, required Database db})
-      : _db = db,
+  /// [writer] 只给测试用：换成计数子类以断言「空轮询不读整表」（批 2④）。
+  SyncEngine({
+    required SyncBackend backend,
+    required Database db,
+    SyncStateWriter writer = const SyncStateWriter(),
+  })  : _db = db,
         _stateDao = SyncStateDao(db),
         _backend = CountingSyncBackend(backend, SyncReport()),
-        _writer = const SyncStateWriter() {
+        // 形参名是公开的 writer、字段是私有的 _writer，无法用初始化形参。
+        // ignore: prefer_initializing_formals
+        _writer = writer {
     _puller = SyncPuller(
       db: db,
       backend: _backend,
@@ -67,14 +73,31 @@ class SyncEngine {
       // 一轮请求才在 409/412 上炸出误导性错误（实测教训，见 ensureRoot）。
       await _backend.ensureReady();
       final String deviceId = await DeviceId.ensureDeviceId(_db);
+      // 墓碑目录每轮只列一次（批 2②）：以前每个类型各列一遍同一个目录，
+      // 8 个类型 = 8 次白烧的列表请求。类型过滤在条目内做（墓碑的类型写在
+      // JSON 里，文件名只有 id），所以列表本身与类型无关。
+      List<RemoteObject> tombstones = const <RemoteObject>[];
+      try {
+        tombstones = await _backend.list('tombstones');
+      } catch (e) {
+        // 目录还不存在（全新账号）或本次列目录失败：本轮跳过墓碑，
+        // 实体同步照常进行。
+        _report.errors.add(e);
+      }
       // 逐类型独立跑完「意图 → 拉 → 推 → 落基线」。类型间不共享中间状态，
       // 一个类型失败不阻断其他类型（errors 记录，报告可见）。
       for (final String type in kEntityTypes) {
         try {
-          await _syncType(type, deviceId);
+          await _syncType(type, deviceId, tombstones);
         } catch (e) {
           _report.errors.add(e);
         }
+      }
+      // 墓碑回收（批 2③）：本轮已消费完，再删掉过期墓碑，否则云端只增不减。
+      try {
+        await _puller.reapTombstones(tombstones, DateTime.now().toUtc());
+      } catch (e) {
+        _report.errors.add(e);
       }
       // manifest 只在有数据变化时写：纯查询轮询不该每次都烧一个 PUT 请求。
       if (_report.hasChanges) {
@@ -92,7 +115,11 @@ class SyncEngine {
 
   // ---------- 单类型流程 ----------
 
-  Future<void> _syncType(String type, String deviceId) async {
+  Future<void> _syncType(
+    String type,
+    String deviceId,
+    List<RemoteObject> tombstones,
+  ) async {
     // ---- 意图推导（B + A）----
     final Map<String, Map<String, Object?>> currentRows =
         await _writer.readAllRows(_db, type);
@@ -114,9 +141,12 @@ class SyncEngine {
     );
 
     // ---- 拉取远端并合并写回本地 ----
-    await _puller.pull(type, deviceId, bases, intents);
+    await _puller.pull(type, deviceId, bases, intents, tombstones);
 
     // ---- 推送意图 ----
+    // 空轮询提前退出（批 2④）：没有要推的就不必重读整表。绝大多数轮次
+    // （定时轮询、刚拉完）intents 都是空的，这条省掉的是每类型一次全表扫描。
+    if (intents.isEmpty) return;
     // 推送前重读当前行：拉取阶段的合并可能已改写本地状态（如并入远端字段），
     // 意图 payload 还是拉取前的旧值，直接推会把合并成果冲掉。
     final Map<String, Map<String, Object?>> latestRows =

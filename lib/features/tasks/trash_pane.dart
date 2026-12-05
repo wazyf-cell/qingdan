@@ -5,6 +5,7 @@ import 'package:qingdan/application/task_use_case.dart';
 import 'package:qingdan/domain/task.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
+import 'package:qingdan/features/shell/sidebar/sync_status_model.dart';
 import 'package:qingdan/features/tasks/task_pane_model.dart';
 import 'package:qingdan/features/tasks/task_row.dart';
 import 'package:qingdan/theme/app_colors.dart';
@@ -24,6 +25,13 @@ class _TrashPaneState extends State<TrashPane> {
   List<Task> _trashed = <Task>[];
   bool _loaded = false;
 
+  /// 读/写失败时的提示。非 null 就显示「重试」，不把失败画成「回收站是空的」
+  /// ——空态和读不到是两件事，混在一起会让人以为数据没了。
+  String? _error;
+
+  SyncStatusModel? _sync;
+  DateTime? _lastSyncSeen;
+
   TaskUseCase? get _useCase => context.read<TaskPaneModel>().useCase;
 
   /// 阈值文案读自 [SettingsModel]（watch：设置里改档立刻刷新此处）。
@@ -40,16 +48,60 @@ class _TrashPaneState extends State<TrashPane> {
   void initState() {
     super.initState();
     _reload();
+    // 本面板随页签销毁重建，只靠 initState 那一次读库，别的设备删/恢复的任务
+    // 要等重启才出现。照 `course_pane.dart` 的 `_onSyncChanged` 接一次：
+    // 同步轮次变了就重读。未装配同步层（纯 UI 测试）时照常工作。
+    final SyncStatusModel? sync = context.read<SyncStatusModel?>();
+    if (sync != null) {
+      _sync = sync;
+      _lastSyncSeen = sync.status.lastSuccessAt;
+      sync.addListener(_onSyncChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sync?.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  void _onSyncChanged() {
+    final DateTime? now = _sync?.status.lastSuccessAt;
+    if (now == null || now == _lastSyncSeen) return;
+    _lastSyncSeen = now;
+    if (!mounted) return;
+    _reload();
   }
 
   Future<void> _reload() async {
-    final List<Task> trashed =
-        await _useCase?.findTrashed() ?? <Task>[];
-    if (!mounted) return;
-    setState(() {
-      _trashed = trashed;
-      _loaded = true;
-    });
+    try {
+      final List<Task> trashed = await _useCase?.findTrashed() ?? <Task>[];
+      if (!mounted) return;
+      setState(() {
+        _trashed = trashed;
+        _error = null;
+        _loaded = true;
+      });
+    } on Object catch (e) {
+      debugPrint('回收站读取失败：$e');
+      if (!mounted) return;
+      setState(() {
+        _error = '回收站读取失败';
+        _loaded = true;
+      });
+    }
+  }
+
+  /// 写操作统一出口：失败换成可重试的提示，不向 Zone 抛。
+  Future<bool> _run(Future<void> Function() action, String failure) async {
+    try {
+      await action();
+      return true;
+    } on Object catch (e) {
+      debugPrint('$failure：$e');
+      if (mounted) setState(() => _error = failure);
+      return false;
+    }
   }
 
   @override
@@ -101,6 +153,10 @@ class _TrashPaneState extends State<TrashPane> {
 
   Widget _buildList(BuildContext context) {
     if (!_loaded) return const SizedBox.expand();
+    final String? error = _error;
+    if (error != null) {
+      return _TrashError(message: error, onRetry: _reload);
+    }
     if (_trashed.isEmpty) {
       return Center(
         child: Column(
@@ -140,8 +196,9 @@ class _TrashPaneState extends State<TrashPane> {
   }
 
   Future<void> _restore(Task task) async {
-    await _useCase?.restore(task.id);
-    if (!mounted) return;
+    final bool ok =
+        await _run(() async => _useCase?.restore(task.id), '恢复失败，请重试');
+    if (!ok || !mounted) return;
     context.read<SidebarModel>().load();
     await _reload();
   }
@@ -154,7 +211,8 @@ class _TrashPaneState extends State<TrashPane> {
       actionLabel: '彻底删除',
     );
     if (confirmed != true) return;
-    await _useCase?.deleteForever(task.id);
+    await _run(
+        () async => _useCase?.deleteForever(task.id), '彻底删除失败，请重试');
     await _reload();
   }
 
@@ -166,7 +224,7 @@ class _TrashPaneState extends State<TrashPane> {
       actionLabel: '清空回收站',
     );
     if (confirmed != true) return;
-    await _useCase?.emptyTrash();
+    await _run(() async => _useCase?.emptyTrash(), '清空失败，请重试');
     await _reload();
   }
 
@@ -193,6 +251,35 @@ class _TrashPaneState extends State<TrashPane> {
                 backgroundColor: colors.overdue,
                 foregroundColor: Colors.white),
             child: Text(actionLabel),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 读/写失败态：说清是失败、给一个「重试」。
+class _TrashError extends StatelessWidget {
+  const _TrashError({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(message,
+              key: const ValueKey<String>('trash-error'),
+              style: TextStyle(fontSize: 13, color: colors.textFaint)),
+          const SizedBox(height: AppDimens.s8),
+          TextButton(
+            key: const ValueKey<String>('trash-retry'),
+            onPressed: () => onRetry(),
+            child: const Text('重试'),
           ),
         ],
       ),

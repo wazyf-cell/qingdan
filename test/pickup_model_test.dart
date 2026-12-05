@@ -260,4 +260,25 @@ void main() {
     expect(notified, 0);
     expect(m.sites, hasLength(kPickupSites.length));
   });
+
+  test('本地原文里有坏条目：好条目照常生效，坏的不静默丢弃（批 1⑤）', () async {
+    final SharedPreferences p = await SharedPreferences.getInstance();
+    final String good = jsonEncode(_entry(id: 'good'));
+    // 第二条只有 id：缺必填字段，解析器会记一条错误并跳过。
+    await p.setString(PickupModel.kImportedSitesKey,
+        '{"schema":1,"sites":[$good,{"id":""}]}');
+
+    final PickupModel m = PickupModel(prefs: p);
+    await m.load();
+
+    expect(m.imported.map((PickupSite s) => s.id), <String>['good'],
+        reason: '好条目不能因为同文件里有坏条目就一起丢');
+    expect(m.badDataHint, isNotNull, reason: '丢了东西就必须说一声');
+    expect(m.badDataHint, contains('1 条'));
+    expect(m.badDataHint, isNot(contains('http')),
+        reason: '提示文案不许回显站点原文（可能带查询串）');
+
+    m.clearBadDataHint();
+    expect(m.badDataHint, isNull);
+  });
 }

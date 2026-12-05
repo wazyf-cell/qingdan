@@ -49,12 +49,39 @@ void main() {
     );
     expect(rowValueText(tester, 'detail-due'), '未设置');
     expect(find.byKey(const ValueKey<String>('detail-due-clear')), findsNothing,
-        reason: '详情面板写不回 null，所以不给假能点的 ✕');
+        reason: '值为空时没有 ✕ 可点（✕ 只在有值时渲染）');
 
     await h.tapIo(tester, h.key('detail-due'));
     final Task saved = await taskInDb(tester, h, '交开题');
     expect(saved.dueDate!.toLocal().hour, 14);
     expect(saved.dueDate!.toLocal().minute, 30);
+  });
+
+  testWidgets('详情「到期」行 ✕：清空真写 NULL，今天/7天不再命中', (tester) async {
+    // 「买牛奶」的到期日是 now（夹具建），先确认它进「今天」，再点 ✕ 清掉。
+    // 走 411：桌面三栏布局不渲染 chips 行（那是移动版列表条的一部分），
+    // 「今天 N」这条文案只能在 411 上断言。
+    await h.pumpAtWidth(tester, 411);
+    await tester.pumpAndSettle();
+    expect(h.textOf(tester, 'chip:today'), '今天 1');
+
+    await h.tapIo(tester, find.text('买牛奶'));
+    expect(find.byKey(const ValueKey<String>('detail-due-clear')), findsOneWidget,
+        reason: '有值就必须有 ✕（批 1② 之前这个 ✕ 一直不渲染）');
+
+    await h.tapIo(tester, h.key('detail-due-clear'));
+
+    final Task milk = await taskInDb(tester, h, '买牛奶');
+    expect(milk.dueDate, isNull, reason: '清空要真写 NULL，不能停在内存');
+    expect(h.sidebar.todayCount, 0, reason: '到期没了，「今天」计数立刻回落');
+    expect(rowValueText(tester, 'detail-due'), '未设置');
+    expect(find.byKey(const ValueKey<String>('detail-due-clear')), findsNothing,
+        reason: '清空后 ✕ 随值一起消失');
+
+    // 回到清单页：chip 文案约定 count 为 0 时只显示名字不带数字
+    // （tasks_bar.dart 的三元）。
+    await h.tapIo(tester, find.byType(BackButton));
+    expect(h.textOf(tester, 'chip:today'), '今天');
   });
 
   testWidgets('窄屏全屏详情页：开始 / 结束 / 到期三行齐全（411）',

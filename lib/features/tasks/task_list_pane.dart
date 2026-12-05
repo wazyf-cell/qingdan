@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'package:qingdan/domain/task.dart';
-import 'package:qingdan/domain/task_priority.dart';
 import 'package:qingdan/domain/task_schedule.dart';
 import 'package:qingdan/features/common/app_toast.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/features/tasks/list_shortcuts.dart';
 import 'package:qingdan/features/tasks/quick_add_field.dart';
 import 'package:qingdan/features/tasks/task_list_body.dart';
-import 'package:qingdan/features/tasks/task_list_pane_dates.dart';
 import 'package:qingdan/features/tasks/task_pane_model.dart';
-import 'package:qingdan/features/tasks/task_row.dart';
+import 'package:qingdan/features/tasks/task_row_builder.dart';
+import 'package:qingdan/features/tasks/task_search_sheet.dart';
 import 'package:qingdan/features/shell/sidebar/sync_status_model.dart';
 import 'package:qingdan/sync/sync_status.dart';
 import 'package:qingdan/theme/app_colors.dart';
@@ -39,10 +37,12 @@ class TaskListPane extends StatelessWidget {
         TaskPaneModel model,
         _,
       ) {
+        _surfaceActionError(context, model);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (showHeader) _PaneHeader(model: model),
+            if (showHeader)
+              _PaneHeader(model: model, onOpenDetailPage: onOpenDetailPage),
             Padding(
               padding: EdgeInsets.fromLTRB(AppDimens.listPanePaddingH,
                   showHeader ? 0 : AppDimens.s8, AppDimens.listPanePaddingH, 0),
@@ -61,31 +61,16 @@ class TaskListPane extends StatelessWidget {
                   if (model.collapsing.contains(task.id)) {
                     return const CollapsingRow();
                   }
-                  return TaskRow(
-                    key: ValueKey<String>(task.id),
-                    index: index,
+                  // 行的接线搬到 `task_row_builder.dart`（批 3①）：搜索弹层
+                  // 复用同一份，少一处漂移。
+                  return buildTaskRow(
+                    context: context,
+                    model: model,
                     task: task,
-                    lists: model.lists,
-                    subtaskProgress: model.subtaskProgress[task.id],
-                    tagCount: model.tagCounts[task.id] ?? 0,
-                    selected: model.selectedTaskId == task.id,
+                    index: index,
+                    onOpenDetailPage: onOpenDetailPage,
                     showDragHandle: model.isUserList &&
                         model.sortMode == TaskSortMode.manual,
-                    onToggle: () => model.toggleComplete(task),
-                    onOpenDetail: () {
-                      model.openDetail(task.id);
-                      onOpenDetailPage?.call();
-                    },
-                    onDelete: () => _deleteWithUndo(context, model, task),
-                    onEditDate: () =>
-                        pickDueDateFromRowMenu(context, model, task),
-                    onChangePriority: (TaskPriority p) =>
-                        model.setPriority(task, p),
-                    onCopyAsText: () => _copyAsText(context, task),
-                    onMoveToList: (String? listId) =>
-                        model.moveToList(task, listId),
-                    onRestore: () {},
-                    onDeleteForever: () {},
                   );
                 },
               ),
@@ -94,6 +79,21 @@ class TaskListPane extends StatelessWidget {
         );
       }),
     );
+  }
+
+  /// 把模型留下的「一次性失败提示」换成顶部回执。
+  ///
+  /// 模型只存文案不弹窗（它没有 BuildContext）；这里在 build 里取走并清空，
+  /// 真正插 Overlay 放到 postFrame——build 期间往 Overlay 插东西会报错。
+  /// 取走即清空，所以同一帧里重复 build 不会弹第二条。
+  static void _surfaceActionError(BuildContext context, TaskPaneModel model) {
+    final String? message = model.actionError;
+    if (message == null) return;
+    model.clearActionError();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      AppToast.show(context, message: message);
+    });
   }
 
   /// 智能清单（今天/最近7天）按关注时间分组：
@@ -112,33 +112,13 @@ class TaskListPane extends StatelessWidget {
     return headers;
   }
 
-  static void _deleteWithUndo(
-      BuildContext context, TaskPaneModel model, Task task) {
-    model.deleteTask(task).then((String title) {
-      if (!context.mounted) return;
-      AppToast.show(
-        context,
-        message: '已删除「$title」',
-        actionLabel: '撤销',
-        onAction: () => model.undoDelete(task.id),
-      );
-    });
-  }
-
-  static void _copyAsText(BuildContext context, Task task) {
-    final StringBuffer buf = StringBuffer(task.title);
-    if (task.note.isNotEmpty) {
-      buf.write('\n${task.note}');
-    }
-    Clipboard.setData(ClipboardData(text: buf.toString()));
-    AppToast.show(context, message: '已复制');
-  }
 }
 
 class _PaneHeader extends StatelessWidget {
-  const _PaneHeader({required this.model});
+  const _PaneHeader({required this.model, this.onOpenDetailPage});
 
   final TaskPaneModel model;
+  final VoidCallback? onOpenDetailPage;
 
   @override
   Widget build(BuildContext context) {
@@ -158,6 +138,16 @@ class _PaneHeader extends StatelessWidget {
                 child: Text(model.currentViewName,
                     key: const ValueKey<String>('paneTitle'),
                     style: AppTypography.pageTitle)),
+          // F10 搜索入口（批 3①）：桌面三栏没有 chips 行，入口放在标题行。
+          IconButton(
+            key: const ValueKey<String>('btn-search'),
+            tooltip: '搜索',
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            onPressed: () => showTaskSearch(context,
+                model: model, onOpenDetailPage: onOpenDetailPage),
+            icon: Icon(Icons.search,
+                size: 20, color: AppColors.of(context).textSecondary),
+          ),
           // M3 §5.4：标题行右端手动同步图标（同步中禁用置灰）。未装配
           // SyncStatusModel（如测试）时不渲染，保持既有布局。
           if (context.watch<SyncStatusModel?>() != null)

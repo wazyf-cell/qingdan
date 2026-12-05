@@ -24,7 +24,7 @@ class TasksPage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const TasksBar(),
+        TasksBar(onOpenDetailPage: onOpenDetailPage),
         Consumer<TaskPaneModel>(
           builder: (BuildContext _, TaskPaneModel model, _) =>
               model.viewId == kSmartToday

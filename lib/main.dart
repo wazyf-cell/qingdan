@@ -3,7 +3,6 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'package:qingdan/application/app_services.dart';
 import 'package:qingdan/application/course_use_case.dart';
@@ -43,6 +42,7 @@ import 'package:qingdan/startup_quiet_load.dart';
 import 'package:qingdan/sync/sync_runner.dart';
 
 import 'package:qingdan/theme/theme_mode_model.dart';
+import 'package:qingdan/windows_window_setup.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -69,18 +69,7 @@ Future<void> main() async {
   final ChaoxingSnapshotStore chaoxingSnapshot = ChaoxingSnapshotStore();
 
   // Windows 桌面窗口：初始 1280×800（≥1040 可见三栏形态），最小 720×480。
-  if (Platform.isWindows) {
-    await windowManager.ensureInitialized();
-    const WindowOptions options = WindowOptions(
-      size: Size(1280, 800),
-      minimumSize: Size(720, 480),
-      title: 'qingdan',
-    );
-    await windowManager.waitUntilReadyToShow(options, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
-  }
+  await setupDesktopWindow();
 
   // 数据库初始化失败不静默：错误原文传给根组件渲染失败页。
   String? dbInitError;
@@ -136,7 +125,16 @@ Future<void> main() async {
             ? ShellTab.tasks
             : settingsModel.defaultTab);
     paneModel = TaskPaneModel(useCase: taskUseCase, sidebar: sidebarModel);
-    await paneModel.load();
+    // 排序方式先恢复再读列表（批 3②）：`load()` 就是按 `sortMode` 排的，
+    // 反过来会让首帧按手动排序画一次、随后再跳成用户选的那一档。
+    await paneModel.restoreSortMode();
+    // 首屏读库失败不该让整个 App 起不来：`load()` 已经留了一条 `actionError`，
+    // 界面起来后列表页会把它换成「刷新失败，请重试」的顶部回执。
+    try {
+      await paneModel.load();
+    } catch (e) {
+      debugPrint('首屏任务列表读取失败：$e');
+    }
 
     // 课表域（M4a）：用例 + 周视图状态模型。
     // **启动时就 load**（2026-10-19 改）：以前等首次打开课表面板才拉数据，于是

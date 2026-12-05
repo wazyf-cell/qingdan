@@ -49,7 +49,8 @@ class ComposeDateTimeRow extends StatelessWidget {
 
   final double height;
 
-  /// 详情面板当前拿不到「把字段写回 null」的用例入口，所以不渲染 ✕（见 §A3 缺口说明）。
+  /// 详情面板的到期行已渲染 ✕（批 1② 起清空走 `TaskUseCase.clearField`）；
+  /// 开始/结束行与无清入口的调用方传 false 隐藏。
   final bool clearable;
   final String placeholder;
   final String? helpText;

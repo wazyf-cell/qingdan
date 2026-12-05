@@ -3,9 +3,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show FocusNode;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qingdan/application/task_use_case.dart';
 import 'package:qingdan/domain/task.dart';
+import 'package:qingdan/domain/task_clearing.dart';
 import 'package:qingdan/domain/task_list.dart';
 import 'package:qingdan/domain/task_priority.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
@@ -22,6 +24,12 @@ export 'task_pane_queries.dart' show TaskSortMode;
 // 写操作（完成 / 删除 / 撤销 / 拖拽排序）搬到 `task_pane_actions.dart`。
 part 'task_pane_actions.dart';
 
+// 排序方式的持久化与关键词搜索搬到 `task_pane_sort.dart`（300 行红线）。
+part 'task_pane_sort.dart';
+
+// 选中 / 详情开关搬到 `task_pane_selection.dart`（同上）。
+part 'task_pane_selection.dart';
+
 /// 任务列表状态：当前视图的任务集合、排序、选中、快捷操作。
 ///
 /// 视图 id 跟随 [SidebarModel.selectedId]（侧栏点击切列表）。
@@ -31,9 +39,11 @@ class TaskPaneModel extends ChangeNotifier {
     TaskUseCase? useCase,
     required SidebarModel sidebar,
     DateTime Function()? clock,
+    SharedPreferences? prefs,
   })  : _useCase = useCase,
         _sidebar = sidebar,
-        _clock = clock ?? DateTime.now {
+        _clock = clock ?? DateTime.now,
+        _sortPrefs = _SortModePrefs(prefs) {
     _lastViewId = sidebar.selectedId;
     _sidebar.addListener(_onViewChanged);
   }
@@ -45,6 +55,9 @@ class TaskPaneModel extends ChangeNotifier {
   final TaskUseCase? _useCase;
   final SidebarModel _sidebar;
   final DateTime Function() _clock;
+
+  /// 排序方式的持久化（批 3②，实现在 `task_pane_sort.dart`）。
+  final _SortModePrefs _sortPrefs;
 
   DateTime get now => _clock();
 
@@ -59,6 +72,9 @@ class TaskPaneModel extends ChangeNotifier {
   /// 用户清单缓存（详情清单下拉 / 右键移动到清单）。
   List<TaskList> lists = const <TaskList>[];
 
+  /// 排序模式的 prefs 键（批 3②，读写实现在 `task_pane_sort.dart`）。
+  static const String kSortModeKey = 'tasks.sortMode';
+
   /// 排序模式（F9；智能清单固定按日期，不提供手动排序，见设计 §4）。
   TaskSortMode sortMode = TaskSortMode.manual;
 
@@ -67,6 +83,22 @@ class TaskPaneModel extends ChangeNotifier {
 
   /// 详情面板当前展示的任务 id（Enter 打开 / Esc 关闭）。
   String? detailTaskId;
+
+  /// 最近一次读写失败的用户提示（一次性，界面取走后清空）。
+  ///
+  /// 为什么不直接抛给调用方：这些动作都从 `onTap` 里 fire-and-forget 发出，
+  /// 抛出去只会变成 Zone 里的未捕获异常（控制台一行栈），用户看到的是
+  /// 「点了没反应」。留一条文案，由列表页换成顶部回执。
+  String? actionError;
+
+  void clearActionError() => actionError = null;
+
+  /// 详情面板的兜底快照：`detailTaskId` 指向的任务被**当前视图过滤掉**时
+  /// （最典型：在「今天」里把到期日清空，它立刻不再属于「今天」），列表里
+  /// 就找不到它，面板会变成空态——用户正编辑的东西凭空消失。
+  /// 这时用这条快照继续渲染。正常情况为 null：列表里有就以列表为准，
+  /// 不留两份数据互相打架。
+  Task? detailTask;
 
   /// 子任务进度（task id → [完成数, 总数]），行内 ◐n/m。
   Map<String, List<int>> subtaskProgress = <String, List<int>>{};
@@ -101,44 +133,50 @@ class TaskPaneModel extends ChangeNotifier {
     DateTime? startDate,
     DateTime? endDate,
     TaskPriority priority = TaskPriority.none,
-  }) async {
-    final TaskUseCase? useCase = _useCase;
-    if (useCase == null) return;
-    await useCase.create(
-        title: title,
-        listId: listId,
-        dueDate: dueDate,
-        startDate: startDate,
-        endDate: endDate,
-        priority: priority);
-    _refreshSidebar();
-    await load();
-  }
+  }) =>
+      _guard(() async {
+        final TaskUseCase? useCase = _useCase;
+        if (useCase == null) return;
+        await useCase.create(
+            title: title,
+            listId: listId,
+            dueDate: dueDate,
+            startDate: startDate,
+            endDate: endDate,
+            priority: priority);
+        _refreshSidebar();
+        await load();
+      });
 
   /// 右键「移动到清单」。
-  Future<void> moveToList(Task task, String? listId) async {
-    await _useCase?.update(task.copyWith(listId: listId));
-    _refreshSidebar();
-    await load();
-  }
+  Future<void> moveToList(Task task, String? listId) => _guard(() async {
+        await _useCase?.update(task.copyWith(listId: listId));
+        _refreshSidebar();
+        await load();
+      });
 
   /// 右键「切换优先级」。
-  Future<void> setPriority(Task task, TaskPriority priority) async {
-    await _useCase?.update(task.copyWith(priority: priority));
-    await load();
-  }
+  Future<void> setPriority(Task task, TaskPriority priority) => _guard(() async {
+        await _useCase?.update(task.copyWith(priority: priority));
+        await load();
+      });
 
   /// 右键「编辑日期」。**不限未来**：选择器 `date_time_pick.dart` 的 `firstDate`
   /// 是两年前（:14），选到过去完全允许——原括注「仅支持改到未来某天」已过期于
-  /// M6-A §A3 换成 `pickDateWithOptionalTime` 那一批。「清除日期」仍不做（M1 定）。
-  Future<void> setDueDate(Task task, DateTime dueLocal) async {
-    await _useCase?.update(task.copyWith(dueDate: dueLocal.toUtc()));
-    // 到期时间决定「今天 / 最近 7 天」的计数：不刷侧栏就会出现列表已经是 2 条、
-    // chips 还写着「今天 1」（2026-10-24 用户报）。详情面板由 `_onViewChanged`
-    // 的同视图早退保住，不会被这次刷新关掉。
-    _refreshSidebar();
-    await load();
-  }
+  /// M6-A §A3 换成 `pickDateWithOptionalTime` 那一批。[dueLocal] 为 null =
+  /// 清空到期（批 1② 开放，走 [TaskUseCase.clearField]）。
+  Future<void> setDueDate(Task task, DateTime? dueLocal) => _guard(() async {
+        if (dueLocal == null) {
+          await _useCase?.clearField(task, TaskField.dueDate);
+        } else {
+          await _useCase?.update(task.copyWith(dueDate: dueLocal.toUtc()));
+        }
+        // 到期时间决定「今天 / 最近 7 天」的计数：不刷侧栏就会出现列表已经是 2 条、
+        // chips 还写着「今天 1」（2026-10-24 用户报）。详情面板由 `_onViewChanged`
+        // 的同视图早退保住，不会被这次刷新关掉。
+        _refreshSidebar();
+        await load();
+      });
 
   /// 智能清单「今天 / 最近 7 天」：完成后 2s 塌缩移除（§3.1）。
   bool get collapsesCompleted => collapsesCompletedView(viewId);
@@ -150,8 +188,11 @@ class TaskPaneModel extends ChangeNotifier {
     if (current == _lastViewId) return;
     _lastViewId = current;
     detailTaskId = null;
+    detailTask = null;
     selectedTaskId = null;
-    load();
+    // 切视图是 fire-and-forget：`load()` 已经留了 `actionError` 并 notify，
+    // 这里只负责别让异常落到 Zone。
+    unawaited(load().catchError((Object _) {}));
   }
 
   Future<void> load() async {
@@ -172,58 +213,41 @@ class TaskPaneModel extends ChangeNotifier {
           sortSmartTasks(filtered, grouped: false, now: at),
         _ => sortTasks(filtered, sortMode, smart: false),
       };
+      // 常见路径（详情没开 / 详情那条还在列表里）不走 async，免得白多一次
+      // 微任务跳转——首屏加载的时序被测试按真实毫秒卡过。
+      final String? detailId = detailTaskId;
+      detailTask = detailId == null || tasks.any((Task t) => t.id == detailId)
+          ? null
+          : await useCase.findById(detailId);
       final PaneAnnotations marks = await loadAnnotations(useCase, tasks);
       subtaskProgress = marks.subtaskProgress;
       tagCounts = marks.tagCounts;
       notifyListeners();
     } catch (e) {
+      // 仍然 rethrow：调用方（含测试）要能知道这一轮没读到。
+      // 同时留一条用户可见的提示——只进控制台的异常等于没处理。
+      debugPrint('任务列表刷新失败：$e');
+      actionError = '列表刷新失败，请重试';
       notifyListeners();
       rethrow;
     }
   }
 
-  void setSortMode(TaskSortMode mode) {
-    sortMode = mode;
-    tasks = switch (viewId) {
-      kSmartCompleted => sortCompletedTasks(tasks),
-      kSmartToday || kSmartNext7 =>
-        sortSmartTasks(tasks, grouped: true, now: now),
-      kSmartAll => sortSmartTasks(tasks, grouped: false, now: now),
-      _ => sortTasks(tasks, mode, smart: false),
-    };
-    notifyListeners();
-  }
-
-  // ---- 选中 / 详情 ----
-
-  void selectTask(String? id) {
-    selectedTaskId = id;
-    notifyListeners();
-  }
-
-  void moveSelection(int delta) {
-    if (tasks.isEmpty) return;
-    int index =
-        tasks.indexWhere((Task t) => t.id == selectedTaskId);
-    if (index < 0) {
-      index = delta > 0 ? -1 : 0;
+  /// 写操作的统一出口：失败只留提示，不向 Zone 抛。
+  /// 返回 false 表示这次写没成功（调用方据此决定要不要说「已删除」）。
+  Future<bool> _guard(Future<void> Function() body) async {
+    try {
+      await body();
+      return true;
+    } on Object catch (e) {
+      debugPrint('任务写操作失败：$e');
+      actionError = '操作失败，请重试';
+      notifyListeners();
+      return false;
     }
-    index = (index + delta).clamp(0, tasks.length - 1);
-    selectTask(tasks[index].id);
   }
 
-  void openDetail([String? taskId]) {
-    detailTaskId = taskId ??
-        selectedTaskId ??
-        (tasks.isNotEmpty ? tasks.first.id : null);
-    if (detailTaskId != null) selectTask(detailTaskId);
-    notifyListeners();
-  }
-
-  void closeDetail() {
-    detailTaskId = null;
-    notifyListeners();
-  }
+  // ---- 选中 / 详情（实现在 `task_pane_selection.dart`）----
 
   /// 「请推一次全屏详情页」的请求计数（M6-C2 通知落点）。
   ///
@@ -233,21 +257,16 @@ class TaskPaneModel extends ChangeNotifier {
   /// 重复回调（用户连点两条通知）也不会被当成已处理吞掉。
   int detailPageRequest = 0;
 
-  /// 点通知进来：选中并打开该任务，另请壳推全屏详情页（窄屏详情不是内嵌面板）。
-  void openDetailFromNotification(String taskId) {
-    // 顺序不能反：`openDetail` 自己就 notifyListeners 了，计数要是加在后面，
-    // 壳在那次回调里看到的仍是旧值 → 永远不推页（第一版就是这么测出来的）。
-    detailPageRequest++;
-    openDetail(taskId);
-  }
-
-  void focusQuickAdd() => quickAddFocus.requestFocus();
-
   /// 供 part 里的扩展用：`notifyListeners` 是 protected 成员，扩展里调不了。
   void _changed() => notifyListeners();
 
+  /// 写操作后刷侧栏计数。这是副作用不是主路径：失败只记日志，不打断写操作
+  /// 本身，也不弹回执（列表已经更新了，计数晚一拍比报错更轻）。但**不许静默**——
+  /// 空 catch 让「计数一直是旧的」这类问题查无可查（批 1⑤）。
   void _refreshSidebar() {
-    _sidebar.load().catchError((Object e) {});
+    _sidebar.load().catchError((Object e) {
+      debugPrint('侧栏计数刷新失败：$e');
+    });
   }
 
   @override

@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:qingdan/features/shell/placeholder_panes.dart';
+// 选中 / 详情动作是 `task_pane_model.dart` 库里的扩展（拆文件后必须显式 import
+// 才能解析，`h.model` 的类型是推断出来的，不会自动把扩展带进作用域）。
+import 'package:qingdan/features/tasks/task_pane_model.dart';
 
 import 'tasks_harness.dart';
 
@@ -72,6 +75,10 @@ void main() {
     await tester.pumpAndSettle();
 
     h.paneModel.openDetailFromNotification(ids[1]);
+    await tester.pumpAndSettle();
+    // ids[1] 不在当前视图里 → `openDetail` 会补一次兜底快照（真查库）。
+    // 这条查询在真异步区跑，FakeAsync 区里等不到，树销毁时会留 pending timer。
+    await io(tester, () => Future<void>.delayed(const Duration(milliseconds: 60)));
     await tester.pumpAndSettle();
     expect(find.byType(DetailPaneHost), findsOneWidget,
         reason: '第二次请求若被当成已处理吞掉，用户点第二条通知就没反应');

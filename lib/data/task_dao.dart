@@ -171,6 +171,22 @@ class TaskDao {
     });
   }
 
+  /// 某清单（null = 收集箱）下未删除任务的最小 sort_order；一条都没有返回 null。
+  ///
+  /// 批 2⑥：新建任务只需要「下一个序号」，以前用例层把整张 tasks 表读成 Task
+  /// 对象再逐个比较——每建一条就全表扫一遍、再全部映射一次。
+  Future<int?> minSortOrder(String? listId) async {
+    final List<Map<String, Object?>> rows = await _db.rawQuery(
+      listId == null
+          ? 'SELECT MIN(sort_order) AS m FROM tasks '
+              'WHERE deleted = 0 AND list_id IS NULL'
+          : 'SELECT MIN(sort_order) AS m FROM tasks '
+              'WHERE deleted = 0 AND list_id = ?',
+      listId == null ? null : <Object?>[listId],
+    );
+    return rows.first['m'] as int?;
+  }
+
   /// 回收站自动清空（M6-A4）：物理删除 `deleted_time` 早于 [cutoff] 的行，
   /// 返回**真删掉**的条数。
   ///
@@ -181,28 +197,49 @@ class TaskDao {
   /// `ON DELETE CASCADE`（migrations.dart:145/168，连接已开 PRAGMA foreign_keys）；
   /// `task_tags` 本身不参与同步（2026-10-10 定案：设备本地视图），无需为它记意图。
   ///
-  /// 候选查询**必须在事务内**、且 DELETE 自带 `deleted = 1 AND deleted_time < ?`
-  /// 兜底：旧写法把 SELECT 放在事务外，某行在 SELECT 后、事务开始前恰好被恢复
-  /// （用户点「恢复」，或同步 pull 回来一条 restore 更新），就会被当成过期垃圾
-  /// 物理删掉——那是一条刚复活的活数据，且 op-log 还跟着广播删除。
-  /// 事务内查询挡掉同一连接的交错，WHERE 条件挡掉跨连接/跨进程的交错；
-  /// 只有 `delete` 真返回受影响行数时才 append 意图，账不会多一笔。
-  Future<int> purgeTrashedBefore(DateTime cutoff) async {
+  /// 候选查询**必须在事务内**、且 DELETE 自带同一条件兜底：旧写法把 SELECT 放在
+  /// 事务外，某行在 SELECT 后、事务开始前恰好被恢复（用户点「恢复」，或同步 pull
+  /// 回来一条 restore 更新），就会被当成过期垃圾物理删掉——那是一条刚复活的活
+  /// 数据，且 op-log 还跟着广播删除。事务内查询挡掉同一连接的交错，DELETE 的
+  /// WHERE 挡掉跨连接/跨进程的交错；只有 `delete` 真返回受影响行数时才 append
+  /// 意图，账不会多一笔。
+  Future<int> purgeTrashedBefore(DateTime cutoff) {
     final int? cutoffMs = dateTimeToMs(cutoff);
+    return _purgeTrashed(
+      where: 'deleted = 1 AND deleted_time IS NOT NULL AND deleted_time < ?',
+      whereArgs: <Object?>[cutoffMs],
+    );
+  }
+
+  /// 清空回收站（批 2⑥）：**一个事务**删掉全部 `deleted = 1` 的行，逐行记意图。
+  ///
+  /// 以前用例层对每条任务各调一次 [deleteForever]：N 条 = N 个事务、N 次提交，
+  /// 中途失败留下「删了一半」的回收站。语义与 [purgeTrashedBefore] 相同，只是
+  /// 不设时间阈值。
+  Future<int> deleteAllTrashed() =>
+      _purgeTrashed(where: 'deleted = 1', whereArgs: const <Object?>[]);
+
+  /// 回收站批量物理删除的共用实现（事务内查询 + 条件删 + 逐行意图）。
+  Future<int> _purgeTrashed({
+    required String where,
+    required List<Object?> whereArgs,
+  }) {
     return _db.transaction<int>((Transaction txn) async {
       final List<Map<String, Object?>> doomed = await txn.query(
         'tasks',
         columns: <String>['id', 'title'],
-        where:
-            'deleted = 1 AND deleted_time IS NOT NULL AND deleted_time < ?',
-        whereArgs: <Object?>[cutoffMs],
+        where: where,
+        whereArgs: whereArgs,
       );
-      final String where = 'id = ? AND deleted = 1 AND deleted_time < ?';
+      final String guarded = 'id = ? AND $where';
       int purged = 0;
       for (final Map<String, Object?> row in doomed) {
         final String id = row['id']! as String;
-        final int deleted = await txn.delete('tasks',
-            where: where, whereArgs: <Object?>[id, cutoffMs]);
+        final int deleted = await txn.delete(
+          'tasks',
+          where: guarded,
+          whereArgs: <Object?>[id, ...whereArgs],
+        );
         if (deleted == 0) continue; // 这一行已被恢复：一行都不该动，也不记意图。
         purged += deleted;
         await _opLog.append(

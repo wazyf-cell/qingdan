@@ -79,6 +79,12 @@ String entityRemotePath(String entityType, String entityId) =>
 /// 墓碑一直是扁平的——它才是「对」的写法，实体那侧现已对齐。
 String tombstoneRemotePath(String entityId) => 'tombstones/$entityId.json';
 
+/// 远端墓碑保留期（批 2③）：过期后由引擎删掉，防止云端墓碑只增不减。
+///
+/// 30 天是「另一台设备再懒也该同步过一次」的经验值。取舍写在
+/// `SyncPuller.reapTombstones` 的注释里：真被漏掉的那台会复活该行。
+const Duration kTombstoneRetention = Duration(days: 30);
+
 /// 意图 payload → 云端 JSON 字节（UTF-8）。键排序后序列化：同一份数据
 /// 无论由哪台设备、哪次运行产生，字节序列都一致 → etag 只由内容决定，
 /// 「本地内容没变 → 无需重传」的幂等判断才可靠。

@@ -104,8 +104,9 @@ class ListShortcuts extends StatelessWidget {
 
   static void _deleteWithUndo(
       BuildContext context, TaskPaneModel model, Task task) {
-    model.deleteTask(task).then((String title) {
-      if (!context.mounted) return;
+    model.deleteTask(task).then((String? title) {
+      // null = 没删成，失败回执由列表页统一弹；这里不能说「已删除」。
+      if (!context.mounted || title == null) return;
       AppToast.show(
         context,
         message: '已删除「$title」',

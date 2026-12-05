@@ -6,6 +6,7 @@ import 'package:qingdan/application/course_use_case.dart';
 import 'package:qingdan/application/semester_use_case.dart';
 import 'package:qingdan/domain/course.dart';
 import 'package:qingdan/domain/course_conflict.dart';
+import 'package:qingdan/domain/section_layout.dart';
 import 'package:qingdan/domain/semester.dart';
 import 'package:qingdan/domain/time_table.dart';
 import 'package:qingdan/features/course/course_pane_model.dart';
@@ -253,6 +254,23 @@ void main() {
     expect(m.weekMonday, DateTime.utc(2025, 9, 8));
     expect(m.dateOf(1), DateTime.utc(2025, 9, 8));
     expect(m.dateOf(7), DateTime.utc(2025, 9, 14));
+  });
+
+  test('layout 按 details 实例缓存：同一份不重算，load 换新后失效', () async {
+    await semesterWithTimetable();
+    final CoursePaneModel m = model();
+    await m.load();
+
+    final SectionLayout first = m.layout;
+    expect(identical(m.layout, first), isTrue,
+        reason: '一次 build 里反复取 layout 不该每次重算');
+    expect(first.slot(1)?.top, isNotNull, reason: '缓存不能把内容算错');
+
+    // load() 会从库里重读 details（新 List 实例）→ 缓存必须失效。
+    await m.load();
+    expect(identical(m.layout, first), isFalse,
+        reason: 'details 换了新实例，缓存就得重算');
+    expect(m.layout.slot(1)?.top, first.slot(1)?.top);
   });
 }
 

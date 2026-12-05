@@ -106,6 +106,8 @@ class Task {
         subtasks: subtasks ?? this.subtasks,
       );
 
+  // `clearing` 构造在 task_clearing.dart（本文件守 300 行，按职责拆）。
+
   // ---- SQLite 行映射（毫秒整数时间戳） ----
 
   factory Task.fromMap(Map<String, Object?> map) => Task(

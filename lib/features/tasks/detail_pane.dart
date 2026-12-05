@@ -63,20 +63,33 @@ class _DetailPaneState extends State<DetailPane> {
     });
   }
 
+  /// 详情面板的所有字段编辑都走这里。
+  ///
+  /// 这些调用都从 `onTap` 里 fire-and-forget 发出，抛出去只会变成 Zone 的
+  /// 未捕获异常；失败提示由 `TaskPaneModel.actionError` 统一承载（批 1③），
+  /// 这里只负责不冒泡。
   Future<void> _update(Task task, Task Function(Task) transform) async {
     final TaskUseCase? useCase = _model.useCase;
     if (useCase == null) return;
-    await useCase.update(transform(task));
-    await _model.load();
+    try {
+      await useCase.update(transform(task));
+      await _model.load();
+    } on Object catch (e) {
+      debugPrint('详情编辑写库失败：$e');
+    }
   }
 
   Future<void> _refreshSubtasks(String taskId) async {
     final TaskUseCase? useCase = _model.useCase;
     if (useCase == null) return;
-    final List<Subtask> subs = await useCase.findSubtasks(taskId);
-    if (!mounted) return;
-    setState(() => _subtasks = subs);
-    await _model.load();
+    try {
+      final List<Subtask> subs = await useCase.findSubtasks(taskId);
+      if (!mounted) return;
+      setState(() => _subtasks = subs);
+      await _model.load();
+    } on Object catch (e) {
+      debugPrint('子任务刷新失败：$e');
+    }
   }
 
   @override
@@ -89,6 +102,12 @@ class _DetailPaneState extends State<DetailPane> {
             task = t;
             break;
           }
+        }
+        // 被当前视图过滤掉但仍在编辑：用模型给的库内快照继续渲染，
+        // 不把用户正在改的面板变成「选择一个任务查看详情」。
+        final Task? keep = model.detailTask;
+        if (task == null && keep != null && keep.id == model.detailTaskId) {
+          task = keep;
         }
         if (task == null) {
           return const Center(

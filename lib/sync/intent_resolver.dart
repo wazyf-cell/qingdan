@@ -22,9 +22,9 @@ library;
 
 import 'dart:convert';
 
-import '../data/row_diff.dart' show camelFieldName;
 import '../domain/op_log_entry.dart';
 import 'local_only_columns.dart';
+import 'sync_row_json.dart';
 
 /// 同步意图的传输态。六态判定只影响 `resolvedFromKind`（调试/测试用），
 /// 传输层实际塌缩为两态：整实体 JSON PUT（upsert）或删文件（delete）。
@@ -72,22 +72,14 @@ class SyncIntent {
 /// - `last_synced_json`：M1 遗留列，v3 起被 sync_state 取代，不再读写。
 /// 注意 `id` **不在此列**：payload 是上传的实体 JSON，必须含
 /// `{id, ..., modifiedTime}`（§5.4）；diff 侧 id 由 `_kJsonSkipKeys` 排除。
-const Set<String> _kRowSkipKeys = <String>{
-  'last_synced_json',
-  'rev',
-  'device_id',
-  'sort_order',
-  ...kLocalOnlyRowColumns, // import_batch_id / is_active，见 sync_serializer
-};
-
 /// diff 时跳过的同步 JSON 键（camelCase，来自 `sync_state.base_json`）。
-/// 同 `_kRowSkipKeys`，`sortOrder` 也从 payload 排除（§5.3）。
+/// 同 `kSyncRowSkipKeys`，`sortOrder` 也从 payload 排除（§5.3）。
 const Set<String> _kJsonSkipKeys = <String>{
   'id',
   'rev',
   'deviceId',
   'sortOrder',
-  ...kLocalOnlyJsonKeys, // 与 _kRowSkipKeys 成对，见 sync_serializer
+  ...kLocalOnlyJsonKeys, // 与 kSyncRowSkipKeys 成对，见 sync_serializer
 };
 
 /// 来源 B：base vs current 的终态 diff。
@@ -108,7 +100,7 @@ List<SyncIntent> resolveFromState({
   final List<SyncIntent> intents = <SyncIntent>[];
   final List<String> ids = currentRows.keys.toList()..sort();
   for (final String id in ids) {
-    final Map<String, Object?> current = _rowToSyncJson(currentRows[id]!);
+    final Map<String, Object?> current = rowToSyncJson(currentRows[id]!);
     final String? baseStr = baseJsonByEntityId[id];
     if (baseStr == null) {
       intents.add(SyncIntent(
@@ -186,14 +178,6 @@ List<SyncIntent> convergeIntents({
   }
   return merged;
 }
-
-/// 实体行 Map → 同步 JSON：列名转 camelCase，跳过非业务键（见 `_kRowSkipKeys`，
-/// 其中含 `sort_order` —— payload 里不该有它，§5.3）。
-Map<String, Object?> _rowToSyncJson(Map<String, Object?> row) =>
-    <String, Object?>{
-      for (final MapEntry<String, Object?> e in row.entries)
-        if (!_kRowSkipKeys.contains(e.key)) camelFieldName(e.key): e.value,
-    };
 
 /// 逐字段比对 base 与 current（键空间已同为 camelCase），返回变化字段集合。
 /// 空集合 = 无业务变化 = 不产意图。

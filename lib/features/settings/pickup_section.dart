@@ -65,6 +65,26 @@ class PickupSection extends StatelessWidget {
             style: AppTypography.meta.copyWith(color: colors.textFaint, height: 1.4),
           ),
         ),
+        // 本地原文有站点读不出来时的一次性提示（批 1⑤）：以前静默丢弃，
+        // 用户只会发现「我加的站点不见了」。只报条数，不回显站点原文。
+        if (model?.badDataHint != null) ...<Widget>[
+          const SizedBox(height: AppDimens.s8),
+          Row(children: <Widget>[
+            Expanded(
+              child: Text(
+                model!.badDataHint!,
+                key: const ValueKey<String>('pickup-bad-data'),
+                style: AppTypography.meta
+                    .copyWith(color: colors.overdue, height: 1.4),
+              ),
+            ),
+            TextButton(
+              key: const ValueKey<String>('pickup-bad-data-dismiss'),
+              onPressed: model.clearBadDataHint,
+              child: const Text('知道了'),
+            ),
+          ]),
+        ],
         const SizedBox(height: AppDimens.s16),
         Text('打开方式',
             style: AppTypography.meta.copyWith(color: colors.textSecondary)),

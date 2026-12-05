@@ -39,7 +39,8 @@ class DetailAttributes extends StatelessWidget {
   final ValueChanged<DateTime?> onPickEndDate;
 
   /// 「到期」写回调。可空：`detail_pane.dart` 不在本批改围内，缺席时走
-  /// [_writeDue] 里的既有用例路径兜底。
+  /// [_writeDue] 里的既有用例路径兜底。null 由 ✕ 触发（清除），日期选择器取消
+  /// 不会发 null（ComposeDateTimeRow 的 `if (next != null)` 守卫）。
   final ValueChanged<DateTime?>? onPickDueDate;
 
   /// 选择器接缝（默认真日历/真表盘），给 widget 测试用。
@@ -74,6 +75,7 @@ class DetailAttributes extends StatelessWidget {
         rowKey: 'detail-due',
         label: '到期',
         value: task.dueDate?.toLocal(),
+        clearable: true,
         onChanged: (DateTime? v) => _writeDue(context, v),
       ),
     ];
@@ -109,10 +111,8 @@ class DetailAttributes extends StatelessWidget {
       external(value);
       return;
     }
-    // 清空需要一个能写 null 的用例入口（`Task.copyWith` 做不到），本批没做，
-    // 所以这一行也不渲染 ✕（见 ComposeDateTimeRow.clearable）。
-    if (value == null) return;
-    // 这个回调是在选择器 await 之后才被调起来的，页面可能已经关掉 → 先确认还挂着。
+    // null = 清空（批 1② 开放）：setDueDate 的 null 分支走
+    // TaskUseCase.clearField，真把 due_date 写回 NULL。
     if (!context.mounted) return;
     context.read<TaskPaneModel?>()?.setDueDate(task, value);
   }
@@ -190,19 +190,21 @@ class DetailAttributes extends StatelessWidget {
   }
 
   /// 日期行：与快捷抽屉同一个组件（`§A3` 要求不要两份实现）。
-  /// `clearable: false` —— 详情面板的写路径（`Task.copyWith`）没法把字段写回 null。
+  /// 到期行 `clearable: true`（批 1②）：清空走 `TaskUseCase.clearField`，
+  /// 真写 NULL；开始/结束行没有清入口，维持 `clearable: false`。
   Widget _dateRow(
     BuildContext context, {
     required String rowKey,
     required String label,
     required DateTime? value,
     required ValueChanged<DateTime?> onChanged,
+    bool clearable = false,
   }) {
     return ComposeDateTimeRow(
       rowKey: rowKey,
       label: label,
       height: 36,
-      clearable: false,
+      clearable: clearable,
       helpText: '$label日期',
       value: value,
       pickDate: pickDate,

@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:qingdan/domain/task.dart';
+import 'package:qingdan/domain/task_clearing.dart';
 import 'package:qingdan/domain/task_priority.dart';
 
 import 'dao_test_helper.dart';
@@ -147,6 +149,77 @@ void main() {
       final t = await env.taskDao.insert(title: 'x');
       await env.taskDao.deleteForever(t.id);
       await expectLater(env.taskDao.update(t), throwsStateError);
+      await env.close();
+    });
+
+    test('clearing 构造真写 NULL：due_date 清空后行里为 null，op-log 记字段级 update',
+        () async {
+      final DaoTestDb env = await DaoTestDb.open();
+      final t = await env.taskDao.insert(
+        title: '有到期',
+        dueDate: DateTime.fromMillisecondsSinceEpoch(
+            1790000000000, isUtc: true),
+      );
+      final int before = await env.opLogCount();
+
+      // 批 1② 的清空链：clearing(field) → DAO.update（写 NULL + 记意图同一事务）。
+      await env.taskDao.update(
+          t.clearing(TaskField.dueDate).copyWith(
+              modifiedTime: DateTime.fromMillisecondsSinceEpoch(
+                  1790000001000, isUtc: true)));
+
+      final Task? after = await env.taskDao.findById(t.id);
+      expect(after!.dueDate, isNull, reason: 'clearing 穿透 copyWith 的 ?? 合并');
+      expect(after.title, t.title, reason: '其余字段原样保留');
+      expect(after.priority, t.priority);
+      final rows = await env.opLogRows();
+      expect(rows.length, before + 1,
+          reason: '清空也是一次字段级 update：同步意图必须落，否则对端不清');
+      expect(rows.last['entity_type'], 'task');
+      expect(rows.last['operation'], 'update');
+      final String changes = rows.last['changes_json']! as String;
+      expect(changes, contains('"field":"dueDate"'),
+          reason: 'op-log changes 记域字段名（camelCase），由意图推导层再转列名');
+      expect(changes, contains('"old":1790000000000'));
+      expect(changes, contains('"new":null'));
+      await env.close();
+    });
+
+    test('clearing 其余字段：startDate/endDate/completedTime/listId 都能写真 null',
+        () async {
+      final DaoTestDb env = await DaoTestDb.open();
+      final Task t = await env.taskDao.insert(
+        title: '全字段',
+        startDate: DateTime.fromMillisecondsSinceEpoch(1790000000000, isUtc: true),
+        endDate: DateTime.fromMillisecondsSinceEpoch(1790003600000, isUtc: true),
+        dueDate: DateTime.fromMillisecondsSinceEpoch(1790007200000, isUtc: true),
+      );
+      await env.taskDao.update(t.copyWith(
+          completed: true,
+          completedTime:
+              DateTime.fromMillisecondsSinceEpoch(1790010800000, isUtc: true)));
+
+      // update 是全量行写（not diff patch），所以每一步清空都要基于库里**最新**
+      // 行构造，否则过期对象会把上一步写的字段抹回去——这也是生产调用方的契约
+      // （detail_attributes / task_pane_model 都先 findById 或用面板里的新 Task）。
+      await env.taskDao
+          .update(((await env.taskDao.findById(t.id))!).clearing(TaskField.startDate));
+      Task cur = await env.taskDao.findById(t.id) as Task;
+      expect(cur.startDate, isNull);
+      expect(cur.dueDate, isNotNull, reason: '只清目标字段，别的日期不动');
+      expect(cur.completed, isTrue, reason: '清开始日期不动完成位');
+
+      await env.taskDao
+          .update(((await env.taskDao.findById(t.id))!).clearing(TaskField.endDate));
+      cur = (await env.taskDao.findById(t.id))!;
+      expect(cur.endDate, isNull);
+
+      await env.taskDao.update(
+          ((await env.taskDao.findById(t.id))!).clearing(TaskField.completedTime));
+      cur = (await env.taskDao.findById(t.id))!;
+      expect(cur.completedTime, isNull,
+          reason: 'F3「取消完成清空完成时间」从此有了真通道');
+      expect(cur.completed, isTrue, reason: 'clearing 只管时间戳，不动完成位');
       await env.close();
     });
   });

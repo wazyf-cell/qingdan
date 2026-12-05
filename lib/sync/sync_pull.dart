@@ -39,11 +39,13 @@ class SyncPuller {
   final SyncStateDao _stateDao;
 
   /// 拉取一个类型的远端状态并合并进本地。
+  /// [tombstones] 是引擎本轮列好的墓碑目录（每轮只列一次，批 2②）。
   Future<void> pull(
     String type,
     String deviceId,
     Map<String, SyncStateRow> bases,
     List<SyncIntent> intents,
+    List<RemoteObject> tombstones,
   ) async {
     // 本轮要删除的实体不参与合并（远端内容无意义，墓碑见 pullTombstones）。
     final Set<String> deleting = <String>{
@@ -67,7 +69,7 @@ class SyncPuller {
         _report.errors.add(e);
       }
     }
-    await pullTombstones(type, deviceId);
+    await pullTombstones(type, deviceId, tombstones);
   }
 
   /// 单个远端实体 → 本地（插入 / 合并写回 / 不动）。
@@ -135,8 +137,15 @@ class SyncPuller {
 
   /// 远端墓碑 → 本地实体物理删 + 清基线（同事务，不写 op-log，理由见
   /// sync_state_writer.dart 的库注释）。
-  Future<void> pullTombstones(String type, String deviceId) async {
-    final List<RemoteObject> tombstones = await _backend.list('tombstones');
+  ///
+  /// [tombstones] 由引擎**每轮只列一次**传进来（批 2②）：以前每个类型各列
+  /// 一遍同一个目录，4 个类型 = 4 次白烧的列表请求。类型过滤仍在条目内做
+  /// ——墓碑的类型写在 JSON 里，文件名只有 id。
+  Future<void> pullTombstones(
+    String type,
+    String deviceId,
+    List<RemoteObject> tombstones,
+  ) async {
     for (final RemoteObject o in tombstones) {
       final String? entityId = tombstoneIdOf(o.path);
       if (entityId == null) continue;
@@ -150,6 +159,31 @@ class SyncPuller {
         await _writer.deleteLocal(_db, _stateDao, type, entityId);
         _report.downloaded++;
       } catch (e) {
+        _report.errors.add(e);
+      }
+    }
+  }
+
+  /// 墓碑回收（批 2③）：删掉超过 [kTombstoneRetention] 的远端墓碑。
+  ///
+  /// 墓碑里带 `deletedAt`（`encodeTombstoneJson` 写的），所以能按时间回收；
+  /// 不回收的话云端墓碑只增不减，`list('tombstones')` 迟早顶到目录条数上限。
+  /// 30 天是「另一台设备再懒也该同步过一次」的经验值：真被漏掉的那台会
+  /// 复活该行（墓碑没了它学不到删除），这是明知的取舍，不是 bug。
+  ///
+  /// 只在类型循环跑完之后调用：先把墓碑消费掉，再考虑删。
+  Future<void> reapTombstones(List<RemoteObject> tombstones, DateTime now) async {
+    final int cutoff = now.toUtc().millisecondsSinceEpoch -
+        kTombstoneRetention.inMilliseconds;
+    for (final RemoteObject o in tombstones) {
+      try {
+        final Map<String, Object?> tomb =
+            decodeTombstoneJson((await _backend.get(o.path)).bytes);
+        final Object? deletedAt = tomb['deletedAt'];
+        if (deletedAt is! int || deletedAt >= cutoff) continue; // 没到期：留着
+        await _backend.delete(o.path);
+      } catch (e) {
+        // 读不出来 / 删失败：本轮不动它，下一轮再试。
         _report.errors.add(e);
       }
     }

@@ -6,6 +6,7 @@ import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/features/tasks/list_actions.dart';
 import 'package:qingdan/features/tasks/list_sheet.dart';
 import 'package:qingdan/features/tasks/task_pane_model.dart';
+import 'package:qingdan/features/tasks/task_search_sheet.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
@@ -23,17 +24,23 @@ import 'package:qingdan/theme/app_typography.dart';
 /// （`mobile_top_bar.dart` 的 `topBarTitle`），本页任何加宽都会把标题挤到换行
 /// ——与 S4b「周次标签换行压住星期轴」同一类移动端事故，所以钉死不带文字。
 class TasksBar extends StatelessWidget {
-  const TasksBar({super.key});
+  const TasksBar({super.key, this.onOpenDetailPage});
+
+  /// 窄屏形态：搜索结果点开后由外层壳推全屏详情页。
+  final VoidCallback? onOpenDetailPage;
 
   @override
   Widget build(BuildContext context) {
     final TaskPaneModel model = context.watch<TaskPaneModel>();
     return Column(
       children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.fromLTRB(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
               AppDimens.listPanePaddingH, AppDimens.s8, AppDimens.s8, 0),
-          child: Row(children: <Widget>[Spacer(), _TopActions()]),
+          child: Row(children: <Widget>[
+            const Spacer(),
+            _TopActions(onOpenDetailPage: onOpenDetailPage),
+          ]),
         ),
         _ChipsRow(model: model),
       ],
@@ -41,9 +48,11 @@ class TasksBar extends StatelessWidget {
   }
 }
 
-/// 标题行右端的四个图标按钮。
+/// 标题行右端的五个图标按钮（批 3① 加了搜索）。
 class _TopActions extends StatelessWidget {
-  const _TopActions();
+  const _TopActions({this.onOpenDetailPage});
+
+  final VoidCallback? onOpenDetailPage;
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +61,17 @@ class _TopActions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        IconButton(
+          key: const ValueKey<String>('btn-search'),
+          tooltip: '搜索',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => showTaskSearch(
+            context,
+            model: context.read<TaskPaneModel>(),
+            onOpenDetailPage: onOpenDetailPage,
+          ),
+          icon: Icon(Icons.search, size: 20, color: colors.textSecondary),
+        ),
         IconButton(
           key: const ValueKey<String>('btn-lists'),
           tooltip: '清单列表',

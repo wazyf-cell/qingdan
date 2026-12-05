@@ -20,8 +20,11 @@ import 'dart:convert';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
 import '../data/sync_state_dao.dart';
-import '../data/row_diff.dart' show camelFieldName;
 import 'sync_serializer.dart';
+
+/// 行 Map → 同步 JSON 的唯一实现在 `sync_row_json.dart`；这里转出去，
+/// 原有 `import 'sync_state_writer.dart'` 的调用方（引擎、拉取）不用改。
+export 'sync_row_json.dart' show rowToSyncJson;
 
 /// 同步侧的本地表访问器。无状态（每次调用都从参数拿 db），便于测试直接构造。
 class SyncStateWriter {
@@ -178,20 +181,6 @@ class SyncStateWriter {
             snakeCaseField(e.key): e.value,
       };
 }
-
-/// 行 Map → 同步 JSON（camelCase），排除非业务键（与 intent_resolver 的
-/// `_rowToSyncJson` 同规则；该函数是库私有，这里按公开规则重写一份，
-/// 两边由测试锁定一致）。
-Map<String, Object?> rowToSyncJson(Map<String, Object?> row) =>
-    <String, Object?>{
-      for (final MapEntry<String, Object?> e in row.entries)
-        if (e.key != 'last_synced_json' &&
-            e.key != 'rev' &&
-            e.key != 'device_id' &&
-            e.key != 'sort_order' &&
-            !kLocalOnlyRowColumns.contains(e.key))
-          camelFieldName(e.key): e.value,
-    };
 
 /// camelCase → snake_case（`dueDate` → `due_date`）。写表用。
 String snakeCaseField(String field) => field.replaceAllMapped(

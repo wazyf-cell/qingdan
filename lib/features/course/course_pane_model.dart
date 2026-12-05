@@ -51,7 +51,19 @@ class CoursePaneModel extends ChangeNotifier {
   DateTime? loadedAt;
 
   /// 节次 → 像素布局（与今日摘要共用同一纯函数，§6.3.2）。
-  SectionLayout get layout => layoutSections(details);
+  ///
+  /// 批 2⑤：按 `details` 的**列表实例**缓存。这个 getter 在周视图里被
+  /// `unscheduledInWeek` 和每个课程块的节次偏移反复取用，一次 build 里能调十几次，
+  /// 而 `layoutSections` 是 O(节数) 的重算。`details` 只在 [load] 里整体换新
+  /// （库读回来是新的 List），所以实例变了就重算，没变就直接给同一份。
+  SectionLayout get layout {
+    if (identical(_layoutFrom, details)) return _layoutCache!;
+    _layoutFrom = details;
+    return _layoutCache = layoutSections(details);
+  }
+
+  List<TimeDetail>? _layoutFrom;
+  SectionLayout? _layoutCache;
 
   bool get hasSemester => semester != null;
 

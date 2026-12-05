@@ -4,6 +4,7 @@ import '../domain/field_change.dart';
 import '../domain/ids.dart';
 import '../domain/op_log_entry.dart';
 import '../domain/tag.dart';
+import 'in_chunks.dart';
 import 'op_log_writer.dart';
 import 'row_diff.dart';
 
@@ -42,6 +43,23 @@ class TagDao {
       ORDER BY t.name ASC
     ''', <Object?>[taskId]);
     return [for (final Map<String, Object?> r in rows) Tag.fromMap(r)];
+  }
+
+  /// 一批任务各自的标签数（批 2①）：一条 `GROUP BY` 取代逐任务一条 JOIN。
+  /// 只返回**有标签**的任务；没有标签的 id 不出现在 map 里（行内不画空标注）。
+  Future<Map<String, int>> countByTasks(List<String> taskIds) async {
+    final Map<String, int> counts = <String, int>{};
+    for (final List<String> chunk in inChunks(taskIds)) {
+      final List<Map<String, Object?>> rows = await _db.rawQuery('''
+        SELECT task_id AS tid, COUNT(*) AS n FROM task_tags
+        WHERE task_id IN (${List<String>.filled(chunk.length, '?').join(',')})
+        GROUP BY task_id
+      ''', chunk);
+      for (final Map<String, Object?> r in rows) {
+        counts[r['tid']! as String] = (r['n']! as int);
+      }
+    }
+    return counts;
   }
 
   /// 挂标签到任务（幂等：已存在则跳过）。

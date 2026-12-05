@@ -89,7 +89,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('first-run-guide')), findsNothing);
     expect(find.byType(HelpPage), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('help-page')), findsOneWidget);
-    expect(find.text('四个页签'), findsOneWidget);
+    expect(find.text('页签与导航'), findsOneWidget);
     expect(prefs.getBool(SettingsModel.kGuideSeenKey), isTrue);
   });
 

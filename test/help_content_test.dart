@@ -25,7 +25,7 @@ void main() {
   }
 
   const List<String> chapterTitles = <String>[
-    '四个页签',
+    '页签与导航',
     '清单',
     '学习通',
     '学习通答题',

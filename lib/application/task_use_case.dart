@@ -1,6 +1,7 @@
 import 'package:qingdan/application/app_services.dart';
 import 'package:qingdan/domain/tag.dart';
 import 'package:qingdan/domain/task.dart';
+import 'package:qingdan/domain/task_clearing.dart';
 import 'package:qingdan/domain/task_list.dart';
 import 'package:qingdan/domain/task_priority.dart';
 
@@ -24,11 +25,36 @@ class TaskUseCase {
 
   Future<Task?> findById(String id) => _services.taskDao.findById(id);
 
+  /// 标题 / 备注关键词搜索（F10，批 3①接上界面）。空关键词由 DAO 返回空表。
+  Future<List<Task>> searchTasks(String keyword) =>
+      _services.taskDao.search(keyword);
+
   Future<List<Subtask>> findSubtasks(String taskId) =>
       _services.subtaskDao.findByTask(taskId);
 
   Future<List<Tag>> findTagsOf(String taskId) =>
       _services.tagDao.findByTask(taskId);
+
+  /// 一批任务的子任务进度（task id → [完成数, 总数]），只含有子任务的任务。
+  /// 行内 ◐n/m 用：一条 IN 查询代替逐任务一条（批 2①）。
+  Future<Map<String, List<int>>> subtaskProgressFor(List<String> taskIds) async {
+    if (taskIds.isEmpty) return <String, List<int>>{};
+    final Map<String, List<Subtask>> grouped =
+        await _services.subtaskDao.findByTasks(taskIds);
+    return <String, List<int>>{
+      for (final MapEntry<String, List<Subtask>> e in grouped.entries)
+        e.key: <int>[
+          e.value.where((Subtask s) => s.completed).length,
+          e.value.length,
+        ],
+    };
+  }
+
+  /// 一批任务各自的标签数（task id → 数量），只含有标签的任务。
+  Future<Map<String, int>> tagCountsFor(List<String> taskIds) =>
+      taskIds.isEmpty
+          ? Future<Map<String, int>>.value(<String, int>{})
+          : _services.tagDao.countByTasks(taskIds);
 
   Future<List<Tag>> findAllTags() => _services.tagDao.findAll();
 
@@ -77,6 +103,15 @@ class TaskUseCase {
         modifiedTime: DateTime.now().toUtc(),
       ));
 
+  /// 清空一个可清字段（批 1②）：[field] 置 null + 刷新 modifiedTime，
+  /// 走 DAO.update 的「写库 + 记字段级 op-log」同一事务——同步层按字段 diff
+  /// 推 upsert 意图，null 会作为显式值推到对端（merge_engine 的 null 是显式值
+  /// 不是缺席）。
+  Future<void> clearField(Task task, TaskField field) =>
+      _services.taskDao.update(task.clearing(field).copyWith(
+            modifiedTime: DateTime.now().toUtc(),
+          ));
+
   /// 手动排序（F9）：按给定 id 顺序写 sort_order。
   Future<void> reorder(List<Task> ordered) async {
     for (int i = 0; i < ordered.length; i++) {
@@ -111,12 +146,11 @@ class TaskUseCase {
       _services.taskDao.deleteForever(id);
 
   /// 清空回收站（F4）。
-  Future<void> emptyTrash() async {
-    final List<Task> trashed = await _services.taskDao.findTrashed();
-    for (final Task t in trashed) {
-      await _services.taskDao.deleteForever(t.id);
-    }
-  }
+  /// 清空回收站（批 2⑥）：交给 DAO 的**单事务**批量删，返回真删掉的条数。
+  ///
+  /// 以前在这里逐条调 `deleteForever`：N 条任务 = N 个事务，中途失败就留下
+  /// 「删了一半」的回收站，界面还得再点一次。
+  Future<int> emptyTrash() => _services.taskDao.deleteAllTrashed();
 
   /// 回收站自动清空（M6-A4）：物理删除入站超过 [days] 天的任务，返回条数。
   /// `days <= 0` = 永不：直接返回 0，不调 DAO。
@@ -161,12 +195,12 @@ class TaskUseCase {
   Future<Tag> createTag(String name) => _services.tagDao.insert(name: name);
 
   /// 目标清单当前最小 sort_order - 1（空清单返回 0）。
+  /// 新任务的排序号 = 该清单当前最小 sort_order - 1（新条目排最前）。
+  ///
+  /// 批 2⑥：改成一条 `MIN()` 聚合。以前把整表读成 Task 再逐个比较，任务越多
+  /// 新建越慢，而它只需要一个整数。
   Future<int> _nextSortOrder(String? listId) async {
-    final List<Task> tasks = await _services.taskDao.findAllActive();
-    int min = 0;
-    for (final Task t in tasks) {
-      if (t.listId == listId && t.sortOrder < min) min = t.sortOrder;
-    }
-    return min - 1;
+    final int? min = await _services.taskDao.minSortOrder(listId);
+    return (min ?? 0) - 1;
   }
 }

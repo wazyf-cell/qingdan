@@ -43,6 +43,19 @@ class PickupModel extends ChangeNotifier {
   /// 导入的站点，持久化原文见 [kImportedSitesKey]。
   List<PickupSite> imported = const <PickupSite>[];
 
+  /// 上次读本地原文时有几条站点没解析出来（一次性提示，设置页取走即清）。
+  ///
+  /// 以前这里直接丢掉错误：prefs 被手改过或旧版本写坏了，用户只会看到
+  /// 「我加的站点不见了」，没有任何线索。文案只带条数——站点原文里可能有
+  /// 查询串，不进日志也不进界面。
+  String? badDataHint;
+
+  void clearBadDataHint() {
+    if (badDataHint == null) return;
+    badDataHint = null;
+    notifyListeners();
+  }
+
   /// 弹层实际渲染的列表：内置在前、导入的新 id 在后，同 id 用导入的覆盖。
   List<PickupSite> get sites => mergePickupSites(kPickupSites, imported);
 
@@ -58,10 +71,16 @@ class PickupModel extends ChangeNotifier {
     showAsTab = p.getBool(kShowAsTabKey) ?? false;
     final String? raw = p.getString(kImportedSitesKey);
     imported = const <PickupSite>[];
+    badDataHint = null;
     if (raw != null && raw.isNotEmpty) {
       // 存坏了（手改 prefs / 旧版本）就当没有自定义站点，不炸设置页也不炸弹层。
       final PickupImportResult parsed = parsePickupSitesJson(raw);
       imported = parsed.sites;
+      if (parsed.hasErrors) {
+        // 只记条数与错误条目的序号，不打原文：站点链接可能带查询串/令牌。
+        debugPrint('取件自定义站点有 ${parsed.errors.length} 条读不出来，已跳过');
+        badDataHint = '有 ${parsed.errors.length} 条自定义取件站点读不出来，已跳过';
+      }
     }
     notifyListeners();
   }
