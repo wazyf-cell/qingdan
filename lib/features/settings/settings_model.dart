@@ -32,6 +32,9 @@ class SettingsModel extends ChangeNotifier {
   static const String kShowAnswerEntryKey = 'chaoxing.showAnswerEntry';
 
   /// 「设置」不当选项：它是从别处点进去的去处，不是开屏要看的东西。
+  ///
+  /// 「取件」也不在这里——它默认不出现在底部导航，只有开关打开后才是一个
+  /// 可选页签，由 `AppearanceSection` 动态追加（见 [kDefaultTabChoices]）。
   static const List<ShellTab> kDefaultTabChoices = <ShellTab>[
     ShellTab.tasks,
     ShellTab.chaoxing,

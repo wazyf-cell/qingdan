@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_pane.dart';
 import 'package:qingdan/features/course/course_pane.dart';
+import 'package:qingdan/features/pickup/pickup_model.dart';
+import 'package:qingdan/features/pickup/pickup_page.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
 import 'package:qingdan/features/settings/settings_page.dart';
 import 'package:qingdan/features/shell/shell_tab.dart';
@@ -15,7 +17,11 @@ import 'package:qingdan/theme/app_colors.dart';
 
 import 'mobile_top_bar.dart';
 
-/// 窄屏（<720dp）壳：56dp 顶栏 + 底部 4 页签（M5 定案第 1、5 条）。
+/// 窄屏（<720dp）壳：56dp 顶栏 + 底部导航（M5 定案第 1、5 条）。
+///
+/// 默认 4 格（清单 / 学习通 / 课表 / 设置）；设置 → 取件码 里打开「在底部导航
+/// 显示「取件」页」后变 5 格，顺序为 清单 / 学习通 / 课表 / 取件 / 设置。
+/// 可见清单由 [visibleShellTabs] 统一算，本文件不自己拼。
 ///
 /// 抽屉在本形态**彻底取消**：清单切换改走清单页的半屏面板（S2），回收站进
 /// 右上 ⋮（S2），同步状态提到顶栏右侧（原来必须开抽屉才看得到）。桌面三栏与
@@ -30,7 +36,18 @@ class NarrowShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final SidebarModel model = context.watch<SidebarModel>();
+    // 取件页签默认关：开关在设置 → 取件码，存 prefs（`pickup.showAsTab`）。
+    // 装配缺失时按「关」处理，与真机默认一致。
+    final bool pickupAsTab =
+        context.watch<PickupModel?>()?.showAsTab ?? false;
+    final List<ShellTab> tabs =
+        visibleShellTabs(pickupAsTab: pickupAsTab);
     final ShellTab tab = model.tab;
+    _normalize(context, model, tabs, tab);
+    // 开关刚关掉的那一帧，`tab` 还停在取件上、取件已不在 `tabs` 里，
+    // `indexOf` 返回 -1，而 NavigationBar 断言 `0 <= selectedIndex`。
+    // 这一帧先高亮第 0 格（清单），帧末 `_normalize` 再把页签挪过去。
+    final int selected = tabs.indexOf(tab);
     return Scaffold(
       appBar: const MobileTopBar(),
       // 定案第 9 条：只用 Flutter 内置淡入，不引动画依赖。
@@ -43,6 +60,7 @@ class NarrowShell extends StatelessWidget {
               TasksPage(onOpenDetailPage: onOpenDetailPage),
             ShellTab.chaoxing => const ChaoxingPane(),
             ShellTab.course => const CoursePane(),
+            ShellTab.pickup => const PickupPage(),
             ShellTab.settings => const SettingsPage(),
           },
         ),
@@ -61,22 +79,39 @@ class NarrowShell extends StatelessWidget {
                 )
               : null,
       bottomNavigationBar: NavigationBar(
-        // 四个标签都常驻：默认 onlyShowSelected 会让未选中的页签只剩图标，
+        // 每一格都常驻：默认 onlyShowSelected 会让未选中的页签只剩图标，
         // 用户看不出底部一共有几个去处（也浪费 2-3 个汉字的宽度预算）。
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        selectedIndex: tab.index,
+        // 选中下标要按**可见清单**算：开关关着时取件不在里面，直接用
+        // `tab.index` 会把「设置」指到错的那一格上。
+        selectedIndex: selected < 0 ? 0 : selected,
         onDestinationSelected: (int i) {
           // 定案第 9 条：只用 Flutter 内置触感，不引动画依赖。
           HapticFeedback.selectionClick();
-          model.selectTab(ShellTab.values[i]);
+          model.selectTab(tabs[i]);
         },
         destinations: <NavigationDestination>[
-          for (final ShellTab t in ShellTab.values)
+          for (final ShellTab t in tabs)
             NavigationDestination(
                 label: t.label, icon: _badgeFor(t, context, model)),
         ],
       ),
     );
+  }
+
+  /// 页签在导航里被关掉后（设置里关开关、或从桌面端改过），模型可能仍停在
+  /// 取件页签上。这一帧先照旧画，帧末切回清单——不在 build 里改模型状态。
+  static void _normalize(
+    BuildContext context,
+    SidebarModel model,
+    List<ShellTab> tabs,
+    ShellTab tab,
+  ) {
+    if (tabs.contains(tab)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      if (model.tab == tab) model.selectTab(ShellTab.tasks);
+    });
   }
 
   /// 页签角标（M5 定案第 10 条）：清单 = 今天未完成数；学习通 = 待办条数，
@@ -92,7 +127,7 @@ class NarrowShell extends StatelessWidget {
         : switch (t) {
             ShellTab.tasks => model.todayCount,
             ShellTab.chaoxing => context.watch<ChaoxingModel>().todoCount,
-            ShellTab.course || ShellTab.settings => 0,
+            ShellTab.course || ShellTab.pickup || ShellTab.settings => 0,
           };
     if (count <= 0) return Icon(t.icon);
     final bool urgent = t == ShellTab.chaoxing &&

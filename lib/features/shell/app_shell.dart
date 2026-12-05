@@ -14,7 +14,7 @@ import 'sidebar/sidebar_view.dart';
 /// | 逻辑宽度        | 形态 |
 /// | ≥ 1040dp       | 三栏：侧栏 224 + 列表 flex(≥360) + 详情面板 360（可整栏收起） |
 /// | 720–1039dp     | 两栏：图标栏 56 + 列表；详情改右侧锚定弹层 360dp |
-/// | < 720dp        | 单栏 + 底部 4 页签（M5 修订，原为抽屉）；详情为全屏页 |
+/// | < 720dp        | 单栏 + 底部导航（默认 4 页签，可加成 5 个）；详情为全屏页 |
 ///
 /// 分栏间分隔线按 §1.5（1dp 分隔线色）。
 class AppShell extends StatefulWidget {
@@ -169,7 +169,7 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  // ---- <720dp：单栏 + 底部 4 页签，详情为全屏页（M5 修订）----
+  // ---- <720dp：单栏 + 底部导航（默认 4 页签，可加成 5 个），详情为全屏页 ----
   Widget _buildSinglePane(BuildContext context) {
     // §2.6 移动线框没有 FAB，需求规格书 :172 定的是「列表 ↔ 详情」两级页面：
     // 详情入口就是点任务行 → 推全屏详情页。此处也不传 onReopenDetail——

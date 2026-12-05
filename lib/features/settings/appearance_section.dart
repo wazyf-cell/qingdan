@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:qingdan/features/pickup/pickup_model.dart';
 import 'package:qingdan/features/shell/shell_tab.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
@@ -31,6 +32,23 @@ class AppearanceSection extends StatelessWidget {
     final AppColors colors = AppColors.of(context);
     final ThemeModeModel model = context.watch<ThemeModeModel>();
     final SettingsModel settings = context.watch<SettingsModel>();
+    // 「取件」只有开关打开后才是底部导航上的一格，所以它只在开关开着时
+    // 才出现在这一排选项里（关掉时选它等于选了一个不存在的页）。
+    final bool pickupAsTab =
+        context.watch<PickupModel?>()?.showAsTab ?? false;
+    final List<ShellTab> choices = <ShellTab>[
+      ...SettingsModel.kDefaultTabChoices,
+      if (pickupAsTab) ShellTab.pickup,
+    ];
+    // 开关关掉时，已经存成「取件」的默认页要退回清单——否则下次开机会停在
+    // 一个不在导航里的页签上。写库放到帧末，不在 build 里改模型。
+    if (!choices.contains(settings.defaultTab)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (settings.defaultTab == ShellTab.pickup && !pickupAsTab) {
+          settings.setDefaultTab(ShellTab.tasks);
+        }
+      });
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -63,14 +81,24 @@ class AppearanceSection extends StatelessWidget {
         SegmentedButton<ShellTab>(
           key: const ValueKey<String>('settings-default-tab'),
           showSelectedIcon: false,
-          segments: SettingsModel.kDefaultTabChoices
+          segments: choices
               .map((ShellTab t) =>
                   ButtonSegment<ShellTab>(value: t, label: Text(t.label)))
               .toList(),
-          selected: <ShellTab>{settings.defaultTab},
+          selected: <ShellTab>{
+            choices.contains(settings.defaultTab)
+                ? settings.defaultTab
+                : ShellTab.tasks,
+          },
           onSelectionChanged: (Set<ShellTab> next) =>
               settings.setDefaultTab(next.first),
         ),
+        if (pickupAsTab)
+          Text('「取件」出现在这里，是因为它在「取件码」里被设成了底部页签；'
+              '关掉那个开关后它会从这一排消失，默认页退回清单。',
+              key: const ValueKey<String>('settings-default-tab-pickup-hint'),
+              style: AppTypography.meta
+                  .copyWith(color: colors.textFaint, height: 1.4)),
         const SizedBox(height: AppDimens.s16),
         Text('底部页签角标',
             style:

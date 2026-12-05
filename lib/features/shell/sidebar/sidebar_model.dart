@@ -54,14 +54,15 @@ class SidebarModel extends ChangeNotifier {
     tab = switch (id) {
       kChaoxing => ShellTab.chaoxing,
       kCourseWeek => ShellTab.course,
+      kPickup => ShellTab.pickup,
       _ => ShellTab.tasks,
     };
     if (tab == ShellTab.tasks) _lastTaskView = id;
     notifyListeners();
   }
 
-  /// 窄屏底部页签切换。「设置」不是任务视图，所以它不动 [selectedId]——
-  /// 从设置切回清单时，看到的还是离开时那个视图。
+  /// 窄屏底部页签切换。「设置」「取件」不是任务视图，所以它们不动
+  /// [selectedId]——从设置切回清单时，看到的还是离开时那个视图。
   void selectTab(ShellTab next) {
     if (next == tab) return;
     switch (next) {
@@ -73,6 +74,9 @@ class SidebarModel extends ChangeNotifier {
       case ShellTab.course:
         _rememberTaskView();
         selectedId = kCourseWeek;
+      case ShellTab.pickup:
+        _rememberTaskView();
+        selectedId = kPickup;
       case ShellTab.settings:
         break;
     }
@@ -81,7 +85,9 @@ class SidebarModel extends ChangeNotifier {
   }
 
   void _rememberTaskView() {
-    if (selectedId != kChaoxing && selectedId != kCourseWeek) {
+    if (selectedId != kChaoxing &&
+        selectedId != kCourseWeek &&
+        selectedId != kPickup) {
       _lastTaskView = selectedId;
     }
   }
@@ -130,3 +136,7 @@ const String kCourseWeek = 'course';
 /// 学习通待办（手机版优先的新数据域）。同样是「一个 selectedId 一个面板」，
 /// 但它不落库、不同步——数据每次现拉，见 chaoxing_model.dart 的定案注释。
 const String kChaoxing = 'chaoxing';
+
+/// 取件码（v1.1.1）。与课表/学习通并列：不落库、不同步，纯跳板；
+/// 只有设置里打开「在底部导航显示「取件」页」时才出现在底部导航。
+const String kPickup = 'pickup';

@@ -22,6 +22,7 @@ import 'package:qingdan/application/task_list_use_case.dart';
 import 'package:qingdan/application/task_use_case.dart';
 import 'package:qingdan/data/migrations.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
+import 'package:qingdan/features/pickup/pickup_model.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/features/shell/sidebar/sync_status_model.dart';
@@ -49,11 +50,18 @@ class MobileNavHarness {
   late TaskPaneModel paneModel;
   late ChaoxingModel chaoxing;
   late SettingsModel settings;
+  late PickupModel pickup;
   late SyncStatusModel syncStatus;
 
   /// 原 `setUp` 的 body，顺序一字未动。
   static Future<MobileNavHarness> open() async {
     final MobileNavHarness h = MobileNavHarness();
+    // 必须在**任何** getInstance() 之前设：mock 存储是进程级单例，
+    // 后设等于把已经取到的实例晾在旧数据上（原先写在 settings.load() 前，
+    // 但 PickupModel 的 prefs 取得更早，于是整组壳用例都拿不到 mock 通道）。
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      SettingsModel.kGuideSeenKey: true,
+    });
     // 真实异步（sqflite_ffi）必须在 FakeAsync 区之外完成，否则测试挂死。
     h.db = await databaseFactory.openDatabase(
       inMemoryDatabasePath,
@@ -82,13 +90,13 @@ class MobileNavHarness {
     // 清单页「今天」视图顶部的到期提示条读 ChaoxingModel（真机由 main.dart 注入）。
     h.chaoxing = ChaoxingModel(secure: InMemorySecureStore());
     h.settings = SettingsModel();
+    // 取件页签默认关（`pickup.showAsTab`）：窄屏底部导航因此是 4 格。
+    // 要测 5 格的用例在 pump 前自己 `setShowAsTab(true)`。
+    h.pickup = PickupModel(prefs: await SharedPreferences.getInstance());
     // 顶栏右侧的同步状态槽读 SyncStatusModel（真机由 main.dart 注入）。
     // 本文件不测同步行为，给一个「同步未配置」的协调器就够。
     // 壳类用例要的是「已经看过首启引导」的稳态：引导框由
     // `first_run_guide_test.dart` 专门测，留在这里会盖住每一个点击。
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      SettingsModel.kGuideSeenKey: true,
-    });
     // 必须 load()：`guideSeen` 只在 load 里从 prefs 读，光造对象仍是 false，
     // 于是首启引导会在每一个壳用例里弹出来盖住点击。
     await h.settings.load();
@@ -126,6 +134,8 @@ class MobileNavHarness {
           ChangeNotifierProvider<ChaoxingModel>.value(value: chaoxing),
           // 底部角标读它（定案第 10 条）：默认 showBadges = true，不调 load。
           ChangeNotifierProvider<SettingsModel>.value(value: settings),
+          // 底部导航第 5 格（取件）由它决定，默认关 = 4 格。
+          ChangeNotifierProvider<PickupModel>.value(value: pickup),
           ChangeNotifierProvider<SyncStatusModel>.value(value: syncStatus),
         ],
         child: const QingdanApp(),

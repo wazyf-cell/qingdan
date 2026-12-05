@@ -173,5 +173,38 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- 取件码快捷入口（lib/domain/pickup_sites.dart）：Android 11+ 的包可见性
+             默认让「这五个 App 装没装」对 qingdan 不可见，深链解析不到就会静默
+             落到网页兜底。这里按包名与 scheme 各声明一次；新增站点时两处都要补，
+             否则新站点永远只能开浏览器。 -->
+        <package android:name="com.cainiao.wireless"/>
+        <package android:name="com.taobao.taobao"/>
+        <package android:name="com.xunmeng.pinduoduo"/>
+        <package android:name="com.jingdong.app.mall"/>
+        <package android:name="com.xingin.xhs"/>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="cainiao"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="taobao"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="tbopen"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="pinduoduo"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="openjd"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="xhsdiscover"/>
+        </intent>
     </queries>
 </manifest>

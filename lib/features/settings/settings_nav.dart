@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:qingdan/domain/pickup_route.dart';
+import 'package:qingdan/features/pickup/pickup_model.dart';
+
 import 'about_section.dart';
 import 'ai_answer_section.dart';
 import 'answer_debug_section.dart';
@@ -13,6 +16,7 @@ import 'course_section.dart';
 import 'data_section.dart';
 import 'general_section.dart';
 import 'notify_section.dart';
+import 'pickup_section.dart';
 import 'screen_qa_section.dart';
 import 'settings_model.dart';
 
@@ -30,6 +34,7 @@ enum SettingsSectionId {
   answerBank,
   screenQa,
   answerDebug,
+  pickup,
   general,
   about,
 }
@@ -111,6 +116,22 @@ List<SettingsGroup> settingsGroups() => <SettingsGroup>[
             title: '通用设置',
             subtitle: '语言、后台与省电、添加小组件、检测更新与 GitHub 仓库',
             content: (bool showTitle) => GeneralSection(showTitle: showTitle),
+          ),
+          SettingsEntry(
+            id: SettingsSectionId.pickup,
+            icon: Icons.inventory_2_outlined,
+            title: '取件码',
+            subtitle: '清单页右上角取件码按钮的打开方式与站点',
+            // 档位写在组页这一行上：不点进去也知道现在点「打开」会走哪条路。
+            // 装配缺失（纯 UI 测试）时按默认「自动」，与弹层兜底口径一致。
+            subtitleBuilder: (BuildContext context) {
+              final PickupRouteMode mode = context
+                      .watch<PickupModel?>()
+                      ?.routeMode ??
+                  PickupRouteMode.auto;
+              return '清单页右上角取件码按钮 · 打开方式：${mode.title}';
+            },
+            content: (bool showTitle) => PickupSection(showTitle: showTitle),
           ),
           SettingsEntry(
             id: SettingsSectionId.about,

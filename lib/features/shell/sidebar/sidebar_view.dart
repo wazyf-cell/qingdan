@@ -108,6 +108,14 @@ class SidebarView extends StatelessWidget {
                         onTap: () =>
                             _tap(context, () => model.select(kChaoxing)),
                       ),
+                      // 取件码（v1.1.1）：同样是纯跳板视图，不落库。
+                      SidebarNavTile(
+                        icon: Icons.inventory_2_outlined,
+                        label: '取件',
+                        selected: model.selectedId == kPickup,
+                        colors: colors,
+                        onTap: () => _tap(context, () => model.select(kPickup)),
+                      ),
                       SidebarDivider(colors: colors),
                       const SectionLabel(text: '我的清单'),
                       if (!model.loaded)

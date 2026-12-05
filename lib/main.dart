@@ -18,11 +18,13 @@ import 'package:qingdan/data/database.dart';
 import 'package:qingdan/data/device_id.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
 import 'package:qingdan/features/course/course_pane_model.dart';
+import 'package:qingdan/features/pickup/pickup_model.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
 import 'package:qingdan/features/settings/answer_profiles_bootstrap.dart';
 import 'package:qingdan/features/settings/answer_profiles_model.dart';
 import 'package:qingdan/features/screen_qa/screen_qa_channel.dart';
 import 'package:qingdan/features/shell/nav_router.dart';
+import 'package:qingdan/features/shell/shell_tab.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/import/course/import_service.dart';
 import 'package:qingdan/features/shell/sidebar/sync_status_model.dart';
@@ -47,6 +49,7 @@ Future<void> main() async {
 
   final ThemeModeModel themeModel = ThemeModeModel(ThemeMode.system);
   final SettingsModel settingsModel = SettingsModel();
+  final PickupModel pickupModel = PickupModel();
   final NotificationService notificationService = NotificationService();
   final NotifySettingsStore notifySettings = NotifySettingsStore();
   // 路由器要点通知时才用得到侧栏与任务面板模型，而那两者在建库成功后才有；
@@ -60,6 +63,7 @@ Future<void> main() async {
     settingsModel: settingsModel,
     notifications: notificationService,
     notifySettings: notifySettings,
+    pickupModel: pickupModel,
     onPayload: (String? payload) => notificationRouter?.handle(payload),
   );
   final ChaoxingSnapshotStore chaoxingSnapshot = ChaoxingSnapshotStore();
@@ -125,7 +129,12 @@ Future<void> main() async {
     await sidebarModel.load();
     // 默认页签要在建 TaskPaneModel 之前摆好：它的构造函数会挂上视图监听，
     // 之后每次切视图都自动重载。
-    sidebarModel.applyDefaultTab(settingsModel.defaultTab);
+    // 「取件」只有在页签开关开着时才存在于底部导航；关着却存了这个值（上次开着
+    // 时选的），退回清单，否则开机会停在一个不在导航里的页面上。
+    sidebarModel.applyDefaultTab(
+        settingsModel.defaultTab == ShellTab.pickup && !pickupModel.showAsTab
+            ? ShellTab.tasks
+            : settingsModel.defaultTab);
     paneModel = TaskPaneModel(useCase: taskUseCase, sidebar: sidebarModel);
     await paneModel.load();
 
@@ -236,9 +245,11 @@ Future<void> main() async {
           Provider<ImportService>.value(value: importService),
         if (chaoxingModel != null)
           ChangeNotifierProvider<ChaoxingModel>.value(value: chaoxingModel),
-        // 设置页的「通用」节与底部角标都读它；漏注册会让点开设置直接抛
-        // ProviderNotFoundException（SyncConfigStore 就是这么栽过一次）。
+        // 设置页「通用」节与底部角标都读它；漏注册会让点开设置直接抛 ProviderNotFoundException。
         ChangeNotifierProvider<SettingsModel>.value(value: settingsModel),
+        // 取件码弹层读它（打开策略 + 自定义站点）；设置页那一节也读它。
+        // 漏注册会让弹层退回内置 7 条 + 自动档（不炸，但用户改的策略不生效）。
+        ChangeNotifierProvider<PickupModel>.value(value: pickupModel),
         // 截屏搜题的 `ask` 走「当前生效的那份 AI 配置」，处理器必须在启动时
         // 就挂上：用户点悬浮球时 qingdan 多半在后台，设置页早销毁了。
         ...await buildAnswerProviders(
@@ -264,10 +275,8 @@ Future<void> main() async {
         Provider<NotificationService>.value(value: notificationService),
         if (reminder != null)
           Provider<ReminderCoordinator>.value(value: reminder),
-        // 设置界面的「同步」节经 provider 读它（sync_section.dart 的
-        // context.read<SyncConfigStore>()）。漏注册会让点开设置直接抛
-        // ProviderNotFoundException —— 单测里是手工注入 provider 的，
-        // 所以这类装配缺失在测试里看不出来。
+        // 设置界面的「同步」节经 provider 读它（sync_section.dart）。漏注册会让点开设置直接抛
+        // ProviderNotFoundException —— 单测里是手工注入 provider 的，这类缺失测试里看不出来。
         if (syncConfigStore != null)
           Provider<SyncConfigStore>.value(value: syncConfigStore),
       ],

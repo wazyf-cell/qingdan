@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'package:qingdan/features/chaoxing/chaoxing_pane.dart';
 import 'package:qingdan/features/course/course_pane.dart';
+import 'package:qingdan/features/pickup/pickup_page.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/features/tasks/detail_pane.dart';
 import 'package:qingdan/features/tasks/task_list_pane.dart';
@@ -36,6 +37,7 @@ class ListPaneHost extends StatelessWidget {
                   kTrash => const TrashPane(),
                   kCourseWeek => const CoursePane(),
                   kChaoxing => const ChaoxingPane(),
+                  kPickup => const PickupPage(),
                   _ => TaskListPane(onOpenDetailPage: onOpenDetailPage),
                 },
           ),

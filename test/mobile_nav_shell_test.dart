@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
 import 'package:qingdan/application/task_list_use_case.dart';
+import 'package:qingdan/features/pickup/pickup_page.dart';
 import 'package:qingdan/features/shell/placeholder_panes.dart';
 import 'package:qingdan/features/shell/shell_tab.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
@@ -148,5 +149,75 @@ void main() {
     expect(find.text('清空回收站'), findsOneWidget);
     // 回收站没有快速添加框，「＋」不该跟着过来（2026-10-18 定案第 2 问）。
     expect(find.byKey(const ValueKey<String>('add-task')), findsNothing);
+  });
+
+  testWidgets('开关打开后底部是 5 页签：取件排在课表与设置之间',
+      (WidgetTester tester) async {
+    // 默认是 4 格（上一条用例已断言）；这里把 prefs 里的开关打开再 pump。
+    await h.pickup.setShowAsTab(true);
+    await pumpAtWidth(tester, 390);
+
+    final Finder bar = find.byType(NavigationBar);
+    expect(bar, findsOneWidget);
+    expect(
+        tester
+            .widget<NavigationBar>(bar)
+            .destinations
+            .map((Widget d) => (d as NavigationDestination).label)
+            .toList(),
+        <String>['清单', '学习通', '课表', '取件', '设置'],
+        reason: '取件必须夹在课表与设置之间，设置永远在最后一格');
+    // 标签常驻：5 格时也不会退化成只显示选中项。
+    expect(tester.widget<NavigationBar>(bar).labelBehavior,
+        NavigationDestinationLabelBehavior.alwaysShow);
+  });
+
+  testWidgets('点「取件」进第 5 页：整页内容 + 底部「改设置」入口',
+      (WidgetTester tester) async {
+    await h.pickup.setShowAsTab(true);
+    await pumpAtWidth(tester, 390);
+
+    await tester.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('取件')));
+    await tester.pumpAndSettle();
+
+    expect(titleOf(tester, topBarTitle), '取件');
+    // 第 5 页是取件面板整页化：两组站点都在，不是空壳。
+    expect(find.byType(PickupPage), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('pickup-group-pickup')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('pickup-group-pending')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('pickup-page-settings')),
+        findsOneWidget);
+  });
+
+  testWidgets('开关关掉时若正停在取件页签：退回清单，导航回到 4 格',
+      (WidgetTester tester) async {
+    await h.pickup.setShowAsTab(true);
+    await pumpAtWidth(tester, 390);
+    h.sidebar.selectTab(ShellTab.pickup);
+    await tester.pumpAndSettle();
+    expect(h.sidebar.tab, ShellTab.pickup);
+
+    // 模拟「在设置里关掉开关」：模型变了，壳自己要把页签挪回清单。
+    await h.pickup.setShowAsTab(false);
+    await tester.pumpAndSettle();
+
+    expect(h.sidebar.tab, ShellTab.tasks, reason: '关掉后不能停在已消失的页签上');
+    expect(titleOf(tester, topBarTitle), '今天');
+    expect(
+        tester
+            .widget<NavigationBar>(find.byType(NavigationBar))
+            .destinations
+            .length,
+        4);
+
+    // 切回清单会触发 TaskPaneModel.load()（真实 sqflite future，不受
+    // pumpAndSettle 管辖）。这里把它放完，否则它会在 tearDown 关库之后
+    // 才回来，报「database has already been closed」。
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
   });
 }

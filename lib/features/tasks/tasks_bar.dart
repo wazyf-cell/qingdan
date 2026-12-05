@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:qingdan/features/pickup/pickup_sheet.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/features/tasks/list_actions.dart';
 import 'package:qingdan/features/tasks/list_sheet.dart';
@@ -11,10 +12,14 @@ import 'package:qingdan/theme/app_typography.dart';
 
 /// 清单页页头两行（M6-A2）。
 ///
-/// 上排：三个图标按钮 —— 清单列表 / 添加清单 / 回收站（取代原「清单 ▾ + 排序 + ⋮」）。
+/// 上排：四个图标按钮 —— 清单列表 / 添加清单 / 取件码 / 回收站（取代原
+/// 「清单 ▾ + 排序 + ⋮」）。取件码是 v1.1.1 从 `相关来源或素材/Downloadsbase(1).apk`
+/// 移植进来的快捷入口，它只是一屏静态跳板（没有自己的数据、列表、状态），
+/// 所以挂成弹层而不占第 5 个 `ShellTab` 的底部导航格；详见
+/// `lib/features/pickup/pickup_sheet.dart` 的文件头。
 /// 下排：时间视图 chips，行尾挂排序入口（M6-A2 从标题行搬来）。
 ///
-/// 三个按钮只用图标 + tooltip，不带文字标签：页标题在上一层的 56dp 顶栏
+/// 按钮只用图标 + tooltip，不带文字标签：页标题在上一层的 56dp 顶栏
 /// （`mobile_top_bar.dart` 的 `topBarTitle`），本页任何加宽都会把标题挤到换行
 /// ——与 S4b「周次标签换行压住星期轴」同一类移动端事故，所以钉死不带文字。
 class TasksBar extends StatelessWidget {
@@ -36,7 +41,7 @@ class TasksBar extends StatelessWidget {
   }
 }
 
-/// 标题行右端的三个图标按钮。
+/// 标题行右端的四个图标按钮。
 class _TopActions extends StatelessWidget {
   const _TopActions();
 
@@ -61,6 +66,14 @@ class _TopActions extends StatelessWidget {
           visualDensity: VisualDensity.compact,
           onPressed: () => promptNewList(context, sidebar),
           icon: Icon(Icons.add_outlined, size: 20, color: colors.textSecondary),
+        ),
+        IconButton(
+          key: const ValueKey<String>('btn-pickup'),
+          tooltip: '取件码',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => showPickupSheet(context),
+          icon: Icon(Icons.inventory_2_outlined,
+              size: 20, color: colors.textSecondary),
         ),
         IconButton(
           key: const ValueKey<String>('btn-trash'),

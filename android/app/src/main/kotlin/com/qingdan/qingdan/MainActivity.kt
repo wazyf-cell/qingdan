@@ -8,6 +8,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         SystemIntents.register(this, engine)
+        PickupIntents.register(this, engine)
         FileIntents.register(this, engine)
         AppNav.register(engine)
         com.qingdan.qingdan.widgets.WidgetsChannel.register(engine, this)

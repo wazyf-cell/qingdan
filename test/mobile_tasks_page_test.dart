@@ -16,7 +16,7 @@ import 'tasks_harness.dart';
 ///
 /// 覆盖定案第 4 条（视图 chips + 清单半屏面板 + 回收站入口）、第 7 条（「今天」页的
 /// 学习通到期提示条）与 M6-A2（顶部三个图标按钮 / 面板首行「全部清单」/ 排序挪到
-/// chips 行尾），并按 S4b 教训在 1280dp 各跑一遍，确认桌面三栏没被牵连。
+/// chips 行尾）。1280dp 桌面与「窄屏不该有的东西」在 `mobile_tasks_page_desktop_test.dart`。
 void main() {
   TasksHarness.boot();
 
@@ -46,29 +46,46 @@ void main() {
     expect(h.chipOf(tester, kSmartToday).selected, isFalse);
   });
 
-  testWidgets('顶部三个图标按钮：清单列表 / 添加清单 / 回收站，⋮ 已下线',
+  testWidgets('顶部四个图标按钮：清单列表 / 添加清单 / 取件码 / 回收站，⋮ 已下线',
       (WidgetTester tester) async {
     await h.pumpAtWidth(tester, 411);
 
     expect(tester.widget<IconButton>(h.key('btn-lists')).tooltip, '清单列表');
     expect(tester.widget<IconButton>(h.key('btn-new-list')).tooltip, '添加清单');
+    expect(tester.widget<IconButton>(h.key('btn-pickup')).tooltip, '取件码');
     expect(tester.widget<IconButton>(h.key('btn-trash')).tooltip, '回收站');
     // 旧入口必须彻底消失：⋮ 与「清单」文本按钮都不再渲染（面板没开）。
     expect(find.byIcon(Icons.more_vert), findsNothing);
     expect(h.key('menuTrash'), findsNothing);
 
-    // 几何：三颗按钮同排、自左向右、不越出 411dp；顶栏标题仍是单行（两行≈48dp）。
+    // 几何：四颗按钮同排、自左向右、不越出 411dp；顶栏标题仍是单行（两行≈48dp）。
     final Rect lists = tester.getRect(h.key('btn-lists'));
     final Rect add = tester.getRect(h.key('btn-new-list'));
+    final Rect pickup = tester.getRect(h.key('btn-pickup'));
     final Rect trash = tester.getRect(h.key('btn-trash'));
     expect((lists.top - add.top).abs(), lessThan(0.5));
-    expect((add.top - trash.top).abs(), lessThan(0.5));
+    expect((add.top - pickup.top).abs(), lessThan(0.5));
+    expect((pickup.top - trash.top).abs(), lessThan(0.5));
     expect(lists.left, lessThan(add.left));
-    expect(add.left, lessThan(trash.left));
+    expect(add.left, lessThan(pickup.left));
+    expect(pickup.left, lessThan(trash.left));
     expect(trash.right, lessThanOrEqualTo(411));
     expect(
         tester.getRect(find.byKey(const ValueKey<String>('topBarTitle'))).height,
         lessThan(40));
+  });
+
+  testWidgets('第 4 颗按钮打开取件码弹层（不切视图、不动清单选择）',
+      (WidgetTester tester) async {
+    await h.pumpAtWidth(tester, 411);
+
+    await h.tapIo(tester, h.key('btn-pickup'));
+
+    expect(h.key('pickup-site-cainiao'), findsOneWidget);
+    expect(find.text('待取快递'), findsOneWidget);
+    // 只是叠了一层弹层：原来的清单页还在，选中的视图没被改掉。
+    expect(h.sidebar.selectedId, kSmartToday);
+    expect(h.key('btn-lists'), findsOneWidget);
   });
 
   testWidgets('面板首行「全部清单」：回到所有清单的待办，chips 落到「所有」',
@@ -267,34 +284,5 @@ void main() {
 
     expect(h.sidebar.tab, ShellTab.chaoxing);
     expect(h.sidebar.selectedId, kChaoxing);
-  });
-
-  testWidgets('窄屏不再自绘标题行与手动同步图标（同步入口归顶栏状态槽）',
-      (WidgetTester tester) async {
-    await h.pumpAtWidth(tester, 411);
-
-    expect(h.key('paneTitle'), findsNothing);
-    // `_ManualSyncButton` 的两个图标：清单页自带页头后不该再出现，
-    // 否则同步入口在 56dp 顶栏与页内各来一遍。
-    expect(find.byIcon(Icons.sync_outlined), findsNothing);
-    expect(find.byIcon(Icons.sync), findsNothing);
-  });
-
-  testWidgets('1280dp 桌面三栏不受影响：标题行仍在列表区，无清单页页头',
-      (WidgetTester tester) async {
-    await h.pumpAtWidth(tester, 1280);
-
-    expect(h.key('paneTitle'), findsOneWidget);
-    expect(h.textOf(tester, 'paneTitle'), '今天');
-    // 三按钮与「全部清单」首行都是窄屏专属，桌面一套组件没被牵连。
-    expect(h.key('btn-lists'), findsNothing);
-    expect(h.key('btn-new-list'), findsNothing);
-    expect(h.key('btn-trash'), findsNothing);
-    expect(h.key('btn-sort'), findsNothing);
-    expect(h.key('list-all'), findsNothing);
-    expect(h.key('chip:today'), findsNothing);
-    expect(find.byType(NavigationBar), findsNothing);
-    // 快捷抽屉是窄屏专属：桌面用顶部输入框 + 详情面板。
-    expect(h.key('add-task'), findsNothing);
   });
 }

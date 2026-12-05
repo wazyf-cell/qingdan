@@ -19,6 +19,7 @@ import 'package:provider/single_child_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
+import 'package:qingdan/features/pickup/pickup_model.dart';
 import 'package:qingdan/features/settings/answer_bank_model.dart';
 import 'package:qingdan/features/settings/answer_profiles_model.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
@@ -51,6 +52,7 @@ const List<String> groupTitles = <String>[
 /// 二级节（桌面对话框是扁平列表，顺序跟随五组）。
 const List<String> sectionKeys = <String>[
   'settings-general',
+  'settings-pickup',
   'settings-about',
   'settings-appearance',
   'settings-notify',
@@ -63,6 +65,7 @@ const List<String> sectionKeys = <String>[
 ];
 const List<String> sectionTitles = <String>[
   '通用设置',
+  '取件码',
   '关于',
   '外观',
   '通知与提醒',
@@ -92,6 +95,9 @@ class SettingsPageHarness {
   /// 「AI 与题库 → 截屏搜题」节要读 AI 配置（当前生效的是哪份）。
   late AnswerProfilesModel profiles;
 
+  /// 「通用 → 取件码」节要读打开方式与自建站点。
+  late PickupModel pickup;
+
   /// 原 `setUp` 的 body，顺序一字未动。
   static Future<SettingsPageHarness> open() async {
     final SettingsPageHarness h = SettingsPageHarness();
@@ -110,6 +116,8 @@ class SettingsPageHarness {
     await h.banks.load();
     h.profiles = AnswerProfilesModel(secure: InMemorySecureStore());
     await h.profiles.load();
+    h.pickup = PickupModel(prefs: h.prefs);
+    await h.pickup.load();
     return h;
   }
 
@@ -124,6 +132,7 @@ class SettingsPageHarness {
         ChangeNotifierProvider<ChaoxingModel>.value(value: cx.model),
         ChangeNotifierProvider<AnswerBankModel>.value(value: banks),
         ChangeNotifierProvider<AnswerProfilesModel>.value(value: profiles),
+        ChangeNotifierProvider<PickupModel>.value(value: pickup),
         ChangeNotifierProvider<ThemeModeModel>(
             create: (_) => ThemeModeModel(ThemeMode.system)),
         Provider<SyncConfigStore>(create: (_) => SyncConfigStore()),

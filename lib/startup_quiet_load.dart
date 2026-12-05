@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:qingdan/features/pickup/pickup_model.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
 import 'package:qingdan/notify/notification_service.dart';
 import 'package:qingdan/notify/notify_settings.dart';
@@ -22,6 +23,7 @@ Future<void> loadStartupStateQuietly({
   required NotificationService notifications,
   required NotifySettingsStore notifySettings,
   required void Function(String? payload) onPayload,
+  PickupModel? pickupModel,
 }) async {
   // 主题持久化：启动时恢复上次选择（失败仅回退跟随系统，不阻塞启动）。
   try {
@@ -52,5 +54,15 @@ Future<void> loadStartupStateQuietly({
     await notifySettings.load();
   } catch (e) {
     debugPrint('通知设置读取失败，用默认值：${e.runtimeType}');
+  }
+
+  // 取件码的打开策略与自定义站点（v1.1.1）：同样是读不到就用内置 7 条 + 自动档。
+  final PickupModel? pickup = pickupModel;
+  if (pickup != null) {
+    try {
+      await pickup.load();
+    } catch (e) {
+      debugPrint('取件码设置读取失败，用内置站点与自动策略：${e.runtimeType}');
+    }
   }
 }

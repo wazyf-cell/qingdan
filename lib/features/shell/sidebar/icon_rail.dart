@@ -64,6 +64,15 @@ class IconRail extends StatelessWidget {
             selected: model.selectedId == kChaoxing,
             onTap: () => model.select(kChaoxing),
           ),
+          // 取件码（v1.1.1）：与学习通并列，是「一个 selectedId 一个面板」的
+          // 视图，不落库。底部导航那一格受设置开关控制，这里不受——本形态
+          // 没有底部导航，关掉开关不该连桌面入口一起消失。
+          _RailButton(
+            icon: Icons.inventory_2_outlined,
+            tooltip: '取件',
+            selected: model.selectedId == kPickup,
+            onTap: () => model.select(kPickup),
+          ),
           _RailButton(
             icon: Icons.delete_outline,
             tooltip: '回收站',

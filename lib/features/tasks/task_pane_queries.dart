@@ -45,6 +45,8 @@ String viewDisplayName(String viewId, List<TaskList> lists) {
       return '课表';
     case kChaoxing:
       return '学习通';
+    case kPickup:
+      return '取件';
   }
   for (final TaskList list in lists) {
     if (list.id == viewId) return list.name;
