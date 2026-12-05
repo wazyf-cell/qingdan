@@ -142,3 +142,6 @@ android/*.iml
 
 # 题库夹具的生成物：docx / txt / 配图都由脚本现生成，不入库
 /tool/quizfixture/out/
+
+# 发布产物暂存（本地出包后放这里上传，不入库）
+/dist/
