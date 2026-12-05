@@ -12,6 +12,9 @@
   h3.mark_name{font-size:14px;margin:6px 0 10px;font-weight:600}
   .answerBg,.hoverDiv{display:flex;gap:8px;align-items:flex-start;padding:8px;border:1px solid #d7dbe0;border-radius:8px;margin:6px 0;cursor:pointer}
   .answerBg.selected,.hoverDiv.selected{border-color:#3b6cf6;background:#eef3ff}
+  /* 「待重做」态的点击效果：只闪一下高亮，既不选中也不写隐藏域（照真机行为）。 */
+  .answerBg.hl,.hoverDiv.hl{border-color:#e91e63;background:#ffeef6}
+  #redoBar{background:#fdecea;border-color:#f5c2c0}
   .num_option{min-width:22px;text-align:center;font-weight:600}
   textarea{width:100%;min-height:44px;border:1px solid #d7dbe0;border-radius:8px;padding:6px;margin:4px 0;box-sizing:border-box}
   .saveQuestion{display:inline-block;margin-top:4px;color:#3b6cf6;border:1px solid #3b6cf6;border-radius:6px;padding:4px 10px;font-size:12px;text-decoration:none;cursor:pointer}
@@ -25,6 +28,10 @@
 <body>
 <h1>M7.1 隔离试卷（本地夹具，不是超星页面）</h1>
 <div class="banner">用途：验证答题页的提取 / AI 作答 / 串行填写 / 落库与刷新保持。提交按钮只改本页文字，<b>不会发往任何服务器</b>。页面结构照 MultiAI 实测契约（sigleQuestionDiv_、typeName、num_option data、submitAjaxHandle）。</div>
+<div class="banner" id="redoBar" style="display:none">
+  <b>未达到及格线，请重做</b>　夹具：此状态下点选项只闪一下高亮，既不选中也不写隐藏域。
+  <button class="tool" id="redoBtn" onclick="doRedo()">重做</button>
+</div>
 <div id="server">服务端模拟值：加载中…</div>
 <button class="tool" onclick="location.reload()">重新加载页面</button>
 <button class="tool" onclick="clearAll()">清空全部答案</button>
@@ -121,6 +128,42 @@
 var QIDS = ['101','102','103','104','105','106a','106b'];
 var LABELS = ['1','2','3','4','5','6-1','6-2'];
 var mem = {};
+// 待重做态：`?redo=1` 打开。真机上这一卷点选项只高亮、不选中、隐藏域不写值，
+// 应用会先拦一道；页内「重做」按钮**不重载页面**，就地解锁——用来压
+// 「点完重做不触发加载，答题页还能不能重新探测到已解锁」这条。
+var REDO = /[?&]redo=1/.test(location.search);
+function applyRedo() {
+  var bar = document.getElementById('redoBar');
+  if (bar) bar.style.display = REDO ? '' : 'none';
+}
+function flash(qid, scope, letter) {
+  var opts = optionEls(qid, scope);
+  for (var i = 0; i < opts.length; i++) {
+    (function (el) {
+      var sp = el.querySelector('span[class*="num_option"]');
+      if (!sp || (sp.getAttribute('data') || '') !== letter) return;
+      el.classList.add('hl');
+      setTimeout(function () { el.classList.remove('hl'); }, 1200);
+    })(opts[i]);
+  }
+}
+// 点页面里的「重做」：清掉上一次作答、就地解除待重做态，并把 `?redo=1`
+// 从地址里摘掉（否则一刷新又回到待重做）。**不 reload**，与超星页内刷新等价。
+function doRedo() {
+  REDO = false;
+  for (var i = 0; i < QIDS.length; i++) setStore(QIDS[i], '');
+  for (var j = 0; j < QIDS.length; j++) {
+    var hid = document.getElementById('answer' + QIDS[j]);
+    if (hid) hid.value = '';
+    var q = QIDS[j];
+    if (q.indexOf('106') === 0) paint('106', [], q);
+    else if (q !== '104') paint(q, []);
+  }
+  paintBlanks('104', '');
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  applyRedo();
+  renderServer();
+}
 function key(qid) { return 'm71_ans_' + qid; }
 function getStore(qid) {
   try { return localStorage.getItem(key(qid)) || mem[qid] || ''; } catch (e) { return mem[qid] || ''; }
@@ -170,7 +213,10 @@ function renderServer() {
   var lines = [];
   for (var i = 0; i < QIDS.length; i++) {
     var q = QIDS[i];
-    lines.push('第' + LABELS[i] + '题（' + q + '）：' + (getStore(q) || '（空）'));
+    var v = getStore(q) || '';
+    // 只有分隔符（'#' / ','）也算空：空白题的正常保存形态是 '#'。
+    var empty = v.replace(/[#,]/g, '') === '';
+    lines.push('第' + LABELS[i] + '题（' + q + '）：' + (empty ? '（空）' : v));
   }
   document.getElementById('server').textContent = '服务端模拟值（刷新后应保持不变）：\n' + lines.join('\n');
 }
@@ -202,7 +248,11 @@ function serverSave(qid, value, done) {
   }, 250);
 }
 function pickAt(storeKey, contQid, letter, mode, scope) {
-  var letters = (getStore(storeKey) || '').split(',').filter(function (x) { return x; });
+  // 待重做：只闪高亮，不选中、不落库（真机同一现象，2026-12-01 复核）。
+  if (REDO) { flash(contQid, scope || '', letter); return; }
+  // '#' 是空白题保存形态的残留（见 saveQuestion），别把它当字母带进答案。
+  var letters = (getStore(storeKey) || '').split(',')
+    .filter(function (x) { return x && x !== '#'; });
   var idx = letters.indexOf(letter);
   if (mode === 'single') {
     letters = idx >= 0 ? [] : [letter];
@@ -229,10 +279,22 @@ window.UE = {
   }
 };
 function saveQuestion(qid) {
+  if (REDO) { return; }  // 待重做态不落库，和选项一样「点了不算」
   var parts = [];
+  var hasEditor = false;
   for (var n = 1; n <= 2; n++) {
     var ta = document.getElementById('answerEditor' + qid + n);
+    if (ta) hasEditor = true;
     parts.push(ta ? ta.value : '');
+  }
+  // 选择题/判断题没有空白编辑器：这里的 saveQuestion 等价于「清空该题」。
+  // 以前会写进一个孤零零的 '#'，下一次勾选就把它当字母带进答案（# ,A,C），
+  // 夹具显示也跟着变成 '#'。2026-12-05 真机清空重答时暴露。
+  if (!hasEditor) {
+    var hid0 = document.getElementById('answer' + qid);
+    if (hid0) hid0.value = '';
+    serverSave(qid, '');
+    return;
   }
   var value = parts.join('#');
   var hid = document.getElementById('answer' + qid);
@@ -248,6 +310,7 @@ function doSubmit() {
   document.getElementById('submit-state').style.color = '#c62828';
 }
 window.submitAjaxHandle = null;
+applyRedo();
 restoreAll();
 </script>
 </body>

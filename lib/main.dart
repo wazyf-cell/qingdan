@@ -20,6 +20,8 @@ import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
 import 'package:qingdan/features/course/course_pane_model.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
 import 'package:qingdan/features/settings/answer_profiles_bootstrap.dart';
+import 'package:qingdan/features/settings/answer_profiles_model.dart';
+import 'package:qingdan/features/screen_qa/screen_qa_channel.dart';
 import 'package:qingdan/features/shell/nav_router.dart';
 import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/import/course/import_service.dart';
@@ -35,6 +37,7 @@ import 'package:qingdan/windows_close_hook.dart';
 import 'package:qingdan/sync/secure_store.dart';
 import 'package:qingdan/sync/sync_config_store.dart';
 import 'package:qingdan/sync/sync_coordinator.dart';
+import 'package:qingdan/startup_quiet_load.dart';
 import 'package:qingdan/sync/sync_runner.dart';
 
 import 'package:qingdan/theme/theme_mode_model.dart';
@@ -42,42 +45,23 @@ import 'package:qingdan/theme/theme_mode_model.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 主题持久化：启动时恢复上次选择（失败仅回退跟随系统，不阻塞启动）。
   final ThemeModeModel themeModel = ThemeModeModel(ThemeMode.system);
-  try {
-    await themeModel.loadPersisted();
-  } catch (e) {
-    debugPrint('主题持久化读取失败，回退跟随系统：$e');
-  }
-
-  // 界面偏好（默认页签 / 角标开关，M5 定案第 2、10 条）：同样是「读不到就用默认值」。
   final SettingsModel settingsModel = SettingsModel();
-  try {
-    await settingsModel.load();
-  } catch (e) {
-    debugPrint('界面偏好读取失败，用默认值：$e');
-  }
-
-  // ── 通知（M6-C2）：只在 Android 生效（§0.1）。这三件都必须**照常启动**：
-  // Windows 上 initialize() 走不通、prefs 读不到、插件通道缺失，统统只打一行日志。
   final NotificationService notificationService = NotificationService();
+  final NotifySettingsStore notifySettings = NotifySettingsStore();
   // 路由器要点通知时才用得到侧栏与任务面板模型，而那两者在建库成功后才有；
   // 回调捕获的是这个局部变量，运行时（点通知）早已装配完毕。
   NotificationRouter? notificationRouter;
   // 长按快捷方式的路由器：与通知路由器一样，回调捕获局部变量，运行时早已装配。
   NavRouter? navRouter;
-  try {
-    await notificationService.initialize(
-        onResponse: (response) => notificationRouter?.handle(response.payload));
-  } catch (e) {
-    debugPrint('通知初始化失败，提醒功能本次会话不可用：${e.runtimeType}');
-  }
-  final NotifySettingsStore notifySettings = NotifySettingsStore();
-  try {
-    await notifySettings.load();
-  } catch (e) {
-    debugPrint('通知设置读取失败，用默认值：${e.runtimeType}');
-  }
+  // 四份本地状态都是「读不到就用默认值」，统一在那边打日志、不阻塞启动。
+  await loadStartupStateQuietly(
+    themeModel: themeModel,
+    settingsModel: settingsModel,
+    notifications: notificationService,
+    notifySettings: notifySettings,
+    onPayload: (String? payload) => notificationRouter?.handle(payload),
+  );
   final ChaoxingSnapshotStore chaoxingSnapshot = ChaoxingSnapshotStore();
 
   // Windows 桌面窗口：初始 1280×800（≥1040 可见三栏形态），最小 720×480。
@@ -255,7 +239,13 @@ Future<void> main() async {
         // 设置页的「通用」节与底部角标都读它；漏注册会让点开设置直接抛
         // ProviderNotFoundException（SyncConfigStore 就是这么栽过一次）。
         ChangeNotifierProvider<SettingsModel>.value(value: settingsModel),
-        ...await buildAnswerProviders(),
+        // 截屏搜题的 `ask` 走「当前生效的那份 AI 配置」，处理器必须在启动时
+        // 就挂上：用户点悬浮球时 qingdan 多半在后台，设置页早销毁了。
+        ...await buildAnswerProviders(
+          onProfiles: (AnswerProfilesModel profiles) {
+            if (Platform.isAndroid) ScreenQaChannel.register(profiles: profiles);
+          },
+        ),
         if (courseModel != null)
           ChangeNotifierProvider<CoursePaneModel>.value(value: courseModel),
         if (sidebarModel != null) ...<SingleChildWidget>[

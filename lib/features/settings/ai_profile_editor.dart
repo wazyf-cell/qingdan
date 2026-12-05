@@ -1,13 +1,13 @@
 /// AI 配置编辑页（M7.1）：名称 / 协议 / 地址 / 模型 / Key + 两个真实测试。
 ///
-/// Key 输入框**只在此处出现**；保存时直接写系统凭据库，界面回显只给「已保存」
-/// 这类状态，不回显任何片段（与云盘密码同一铁律）。
+/// Key 输入框**只在此处出现**；保存时直接写系统凭据库，界面回显只给「已保存」这类状态，不回显任何片段（与云盘密码同一铁律）。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:qingdan/application/ai_answer_client.dart';
+import 'package:qingdan/domain/ai_base_url.dart';
 import 'package:qingdan/domain/answer_models.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
@@ -22,11 +22,10 @@ Future<void> showAiProfileEditor(BuildContext context,
   final AnswerProfilesModel model = context.read<AnswerProfilesModel>();
   final AiProfile draft = profile ??
       AiProfile(
-        id: model.newId(),
-        name: '新配置',
-        protocol: AiProtocol.openai,
-        model: '',
-      );
+          id: model.newId(),
+          name: '新配置',
+          protocol: AiProtocol.openai,
+          model: '');
   return Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (BuildContext _) => _AiProfileEditorPage(
       draft: draft,
@@ -60,22 +59,37 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
   late final TextEditingController _model =
       TextEditingController(text: widget.draft.model);
   final TextEditingController _key = TextEditingController();
-
   bool _keySaved = false;
   bool _busy = false;
   String? _connResult;
   String? _visionResult;
-
   @override
   void initState() {
     super.initState();
+    _base.addListener(_refresh);
+    _model.addListener(_refresh);
     _loadKeyState();
   }
 
+  /// 地址 / 模型改动时刷新「实际请求」预览与行内校验。
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  String _previewUrl() => requestUrlFor(_profile.protocol, _base.text, _model.text.trim().isEmpty ? '{model}' : _model.text.trim());
+
+  String? _baseError() {
+    final String text = _base.text.trim();
+    if (text.isEmpty) return null;
+    final Uri? uri = Uri.tryParse(text);
+    final bool ok = uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+    return ok ? null : '请填写以 http:// 或 https:// 开头的地址';
+  }
+
   Future<void> _loadKeyState() async {
-    final bool has = await context
-        .read<AnswerProfilesModel>()
-        .hasKey(widget.draft.id);
+    final bool has = await context.read<AnswerProfilesModel>().hasKey(widget.draft.id);
     if (mounted) setState(() => _keySaved = has);
   }
 
@@ -111,12 +125,9 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
   }
 
   Future<void> _testConnectivity() async {
-    setState(() {
-      _busy = true;
-      _connResult = '测试中…';
-    });
-    final ConnectivityResult r =
-        await widget.client.testConnectivity(_snapshot(), await _effectiveKey());
+    setState(() { _busy = true; _connResult = '测试中…'; });
+    final ConnectivityResult r = await widget.client
+        .testConnectivity(_snapshot(), await _effectiveKey());
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -127,12 +138,9 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
   }
 
   Future<void> _testVision() async {
-    setState(() {
-      _busy = true;
-      _visionResult = '测试中…';
-    });
-    final VisionResult r = await widget.client.testVision(
-        _snapshot(), await _effectiveKey(), kVisionTestImageDataUrl);
+    setState(() { _busy = true; _visionResult = '测试中…'; });
+    final VisionResult r = await widget.client
+        .testVision(_snapshot(), await _effectiveKey(), kVisionTestImageDataUrl);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -145,8 +153,7 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
   Future<void> _fetchModels() async {
     setState(() => _busy = true);
     try {
-      final List<String> models =
-          await widget.client.listModels(_snapshot(), await _effectiveKey());
+      final List<String> models = await widget.client.listModels(_snapshot(), await _effectiveKey());
       if (!mounted) return;
       setState(() => _busy = false);
       if (models.isEmpty) {
@@ -160,9 +167,7 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
           children: <Widget>[
             for (final String m in models)
               SimpleDialogOption(
-                onPressed: () => Navigator.of(ctx).pop(m),
-                child: Text(m),
-              ),
+                  onPressed: () => Navigator.of(ctx).pop(m), child: Text(m)),
           ],
         ),
       );
@@ -174,10 +179,8 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
     }
   }
 
-  void _toast(String text) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(text)));
-  }
+  void _toast(String text) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(text)));
 
   @override
   Widget build(BuildContext context) {
@@ -210,9 +213,7 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
               for (final AiProtocol p in AiProtocol.values)
                 DropdownMenuItem<AiProtocol>(value: p, child: Text(p.label)),
             ],
-            onChanged: (AiProtocol? p) {
-              if (p != null) setState(() => _profile = _profile.copyWith(protocol: p));
-            },
+            onChanged: (AiProtocol? p) { if (p != null) setState(() => _profile = _profile.copyWith(protocol: p)); },
           ),
           const SizedBox(height: AppDimens.s12),
           TextField(
@@ -221,6 +222,23 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
             decoration: InputDecoration(
               labelText: '接口地址（留空用默认）',
               hintText: AiProfile.defaultBaseUrl(_profile.protocol),
+              errorText: _baseError(),
+            ),
+          ),
+          const SizedBox(height: AppDimens.s4),
+          Text(
+            '实际请求：${_previewUrl()}',
+            key: const ValueKey<String>('ai-edit-url-preview'),
+            style: AppTypography.meta.copyWith(color: colors.textFaint),
+          ),
+          const SizedBox(height: AppDimens.s12),
+          TextField(
+            key: const ValueKey<String>('ai-edit-key'),
+            controller: _key,
+            obscureText: true,
+            decoration: InputDecoration(
+              labelText: 'Key',
+              hintText: _keySaved ? '已保存，留空不修改' : '粘贴 API Key',
             ),
           ),
           const SizedBox(height: AppDimens.s12),
@@ -240,16 +258,6 @@ class _AiProfileEditorPageState extends State<_AiProfileEditorPage> {
                 child: const Text('拉取'),
               ),
             ],
-          ),
-          const SizedBox(height: AppDimens.s12),
-          TextField(
-            key: const ValueKey<String>('ai-edit-key'),
-            controller: _key,
-            obscureText: true,
-            decoration: InputDecoration(
-              labelText: 'Key',
-              hintText: _keySaved ? '已保存，留空不修改' : '粘贴 API Key',
-            ),
           ),
           const SizedBox(height: AppDimens.s16),
           Row(

@@ -16,7 +16,7 @@ import 'settings_section_page.dart';
 /// 不引 `package_info_plus`（本轮定死「不新增依赖」），代价是它是个手抄常量，
 /// 所以 `test/app_version_test.dart` 直接读 pubspec 比对：改了版本号忘了改这里，
 /// 那条测试就红——留一个永远显示 0.1.0 的死字符串比不显示更糟。
-const String kAppVersion = '1.0.18';
+const String kAppVersion = '1.1.0';
 
 /// 设置 · 关于节（M5 定案第 13 条 + M6-C C1 / C6 / E1）。
 class AboutSection extends StatelessWidget {
@@ -47,8 +47,9 @@ class AboutSection extends StatelessWidget {
                 style: AppTypography.meta.copyWith(color: colors.textSecondary)),
           ],
         ),
-        // v1.0.2：更新通道从「未配置」变成真通道，入口在 设置 → 通用。
-        Text('更新通道：GitHub Releases（设置 → 通用 → 检测更新）',
+        // v1.0.2：更新通道从「未配置」变成真通道；v1.0.19 起入口在
+        // 设置 → 通用 → 通用设置里的「检测更新」两行。
+        Text('更新通道：GitHub Releases（设置 → 通用 → 通用设置 → 检测更新）',
             style: AppTypography.meta.copyWith(color: colors.textFaint)),
         const SizedBox(height: AppDimens.s8),
         // 能不能覆盖安装只取决于签名。这段与检测更新弹层、发布页正文共用同一份文字，

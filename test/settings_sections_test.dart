@@ -40,6 +40,7 @@ void main() {
   testWidgets('外观页收下了「默认页签」和「角标」（原来夹在通用里）',
       (WidgetTester tester) async {
     await pumpNarrow(tester);
+    await h.openGroup(tester, 'settings-group-appearanceNotify');
     await openRow(tester, 'settings-appearance');
 
     expect(find.text('手机默认打开的页面'), findsOneWidget);
@@ -60,6 +61,7 @@ void main() {
   testWidgets('数据与同步页：同步配置与回收站四档在同一节',
       (WidgetTester tester) async {
     await pumpNarrow(tester);
+    await h.openGroup(tester, 'settings-group-dataSync');
     await openRow(tester, 'settings-data');
 
     for (final String key in <String>[
@@ -87,7 +89,11 @@ void main() {
   testWidgets('通用页：语言仍是明说「没做」的占位，更新通道已是真控件两行',
       (WidgetTester tester) async {
     await pumpNarrow(tester);
+    await h.openGroup(tester, 'settings-group-general');
     await openRow(tester, 'settings-general');
+
+    // v1.0.19：通知提醒挪到「外观与提醒」组，通用设置里不再有这一行。
+    expect(find.byKey(const ValueKey<String>('general-notify-page')), findsNothing);
 
     final ListTile lang =
         tester.widget<ListTile>(find.byKey(const ValueKey<String>('settings-language')));
@@ -118,6 +124,7 @@ void main() {
   testWidgets('关于页：版本 + 使用说明进 help-page + 开源许可',
       (WidgetTester tester) async {
     await pumpNarrow(tester);
+    await h.openGroup(tester, 'settings-group-general');
     await openRow(tester, 'settings-about');
 
     expect(find.byKey(const ValueKey<String>('app-version')), findsOneWidget);

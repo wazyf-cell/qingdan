@@ -254,7 +254,7 @@ class ChaoxingClient {
     final String? workUrl =
         ChaoxingWorkPage.parseWorkUrl(confirm, entryUrl: entryUrl);
     if (workUrl == null) return null;
-    return ChaoxingWorkPage.parse(await _getHtml(workUrl));
+    return ChaoxingWorkPage.parse(await _getHtml(workUrl), workUrl: workUrl);
   }
 
   Future<Map<String, Object?>> _activelist(ChaoxingCourse c) => _getJson(

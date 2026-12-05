@@ -12,9 +12,10 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest_all.dart' as tzdata;
-import 'package:timezone/timezone.dart' as tz;
 
+import 'package:qingdan/notify/notification_diagnostics.dart';
+import 'package:qingdan/notify/notify_send_result.dart';
+import 'package:qingdan/notify/plugin_notification_sink.dart';
 import 'package:qingdan/notify/reminder_plan.dart';
 
 /// Android 通道。创建后**不要改 id**（改了旧通道会残留在系统通知设置里）。
@@ -55,13 +56,41 @@ abstract class NotificationSink {
   Future<void> schedule(ScheduledReminder item);
 }
 
+/// 「立刻弹一条」的独立能力面（设置页的测试通知用）。
+///
+/// 不与 [NotificationSink] 合并：已有测试里的假 sink 是 `implements
+/// NotificationSink`，往那个接口上加方法会让它们全部编译失败；拆成独立接口后，
+/// 真插件同时实现两者，假 sink 不实现就只是「测试通知不可用」，排程测试不受影响。
+abstract interface class NotificationShower {
+  Future<void> show({
+    required int id,
+    required String title,
+    required String body,
+    String? subtext,
+    required String channelId,
+    required String channelName,
+  });
+}
+
 /// 排程策略：一律全量重排，不做增量 diff（通知只有几十条，全量更不容易出错）。
 class NotificationService {
-  NotificationService({NotificationSink? sink, bool Function()? supported})
-      : _sink = sink ?? PluginNotificationSink(),
-        _supported = supported ?? notificationPlatformSupported;
+  NotificationService({
+    NotificationSink? sink,
+    bool Function()? supported,
+    this.receiptDelay = kNotifyReceiptDelay,
+    Future<NotifyDiagnostics?> Function({String? channelId})? diagnostics,
+  })  : _sink = sink ?? PluginNotificationSink(),
+        _supported = supported ?? notificationPlatformSupported,
+        _diagnostics = diagnostics ?? NotificationDiagnosticsReader.read;
   final NotificationSink _sink;
   final bool Function() _supported;
+
+  /// 系统侧诊断读取（发前自检 / 发后回执）。可注入：widget 测试里没有原生通道，
+  /// 只有换掉它才能覆盖「被拦」与「弹出来了」两条路径。
+  final Future<NotifyDiagnostics?> Function({String? channelId}) _diagnostics;
+
+  /// 发完到读回执之间的等待；测试传 [Duration.zero] 免得真的等。
+  final Duration receiptDelay;
   bool get supported => _supported();
 
   /// 返回通知功能是否可用；异常（Windows / 平台不支持 / 权限被拒）都吞掉。
@@ -71,12 +100,109 @@ class NotificationService {
         return true;
       }, '通知初始化');
 
+  /// 系统侧四层诊断（权限 / 应用级 / 通道 / 电池优化）。拿不到返回 null。
+  Future<NotifyDiagnostics?> diagnose({String? channelId}) =>
+      _diagnostics(channelId: channelId ?? kTaskChannelId);
+
   /// 权限请求时机：首次进入「通知」二级页时调，不在应用启动时调（§C2.5）。
   Future<bool> requestPermission() =>
       _bool(() => _sink.requestPermission(), '通知权限请求');
 
   Future<bool> notificationsEnabled() =>
       _bool(() => _sink.isEnabled(), '通知状态查询');
+
+  /// 立刻弹一条测试通知，并**用系统回执确认它真的进了通知栏**（v1.0.20）。
+  ///
+  /// **不经过 `rescheduleAll`**：那条路径会先 `cancelAll()`，点一下测试就会把
+  /// 所有已排的提醒清空。这里只调插件的一次性 `show`，不碰排程表。
+  /// [kind] 决定用哪个通道（清单 / 学习通），与真实提醒的通道保持一致。
+  ///
+  /// 三步：
+  ///  1. 发前读诊断，有一层在拦就**根本不发**，直接回 [NotifySendOutcome.blocked]
+  ///     ——发出去也会被系统静默丢掉，那是自欺；
+  ///  2. `show()` 抛异常 → [NotifySendOutcome.failed]；
+  ///  3. 发后 300ms 再读一次诊断，回执里有这条 id 才算 [NotifySendOutcome.shown]。
+  ///     读不到系统状态（非 Android）回 [NotifySendOutcome.unverified]，不当成功。
+  Future<NotifySendResult> showNow({
+    required String title,
+    required String body,
+    String subtext = '',
+    String kind = kTaskReminderKind,
+  }) async {
+    if (!supported) {
+      return const NotifySendResult(
+          outcome: NotifySendOutcome.unsupported,
+          message: '当前平台不支持系统通知。');
+    }
+    final bool task = kind != kChaoxingReminderKind;
+    final String channelId = task ? kTaskChannelId : kChaoxingChannelId;
+    final String channelName = task ? kTaskChannelName : kChaoxingChannelName;
+
+    final NotifyDiagnostics? before = await _diagnostics(channelId: channelId);
+    if (before != null && before.blocked) {
+      return NotifySendResult(
+        outcome: NotifySendOutcome.blocked,
+        message: '发不出去，${before.reason}',
+        before: before,
+      );
+    }
+
+    final NotificationSink sink = _sink;
+    if (sink is! NotificationShower) {
+      return NotifySendResult(
+        outcome: NotifySendOutcome.failed,
+        message: '通知服务未装配，发不出去。',
+        before: before,
+      );
+    }
+    try {
+      await (sink as NotificationShower).show(
+        id: kTestNotificationId,
+        title: title,
+        body: body,
+        subtext: subtext,
+        channelId: channelId,
+        channelName: channelName,
+      );
+    } catch (e) {
+      debugPrint('测试通知失败：$e');
+      return NotifySendResult(
+        outcome: NotifySendOutcome.failed,
+        // 给用户看的是插件自己的错误码（invalid_icon / invalid_sound 之类），
+        // 不含任何用户数据，且比「PlatformException」有用得多。
+        // 异常类型一并带上：`$e` 对 StateError 只会打出「Bad state: …」，
+        // 光看这行分不清是插件拒收还是参数类型写错了。
+        message: '发送失败（${e.runtimeType}）：$e',
+        before: before,
+      );
+    }
+
+    // 系统把通知挂到通知栏不是同步完成的，给一点时间再读回执。
+    await Future<void>.delayed(receiptDelay);
+    final NotifyDiagnostics? after = await _diagnostics(channelId: channelId);
+    if (after == null) {
+      return NotifySendResult(
+        outcome: NotifySendOutcome.unverified,
+        message: '已提交给系统，但读不到通知栏回执（这个平台不支持查询）。',
+        before: before,
+      );
+    }
+    if (after.hasActive(kTestNotificationId)) {
+      return NotifySendResult(
+        outcome: NotifySendOutcome.shown,
+        message: '已弹出：通知栏里能读到这条（id $kTestNotificationId）。',
+        before: before,
+        after: after,
+      );
+    }
+    return NotifySendResult(
+      outcome: NotifySendOutcome.failed,
+      message: '提交了，但通知栏里读不到这条。'
+          '${after.blocked ? after.reason : '可能是厂商省电策略把它拦下了。'}',
+      before: before,
+      after: after,
+    );
+  }
 
   Future<void> cancelAll() async {
     if (!supported) return;
@@ -110,91 +236,20 @@ class NotificationService {
     return ok;
   }
 
-  /// 唯一的异常出口：不支持就返回 false，异常只打类型（原文可能含用户数据）。
+  /// 唯一的异常出口：不支持就返回 false。
+  ///
+  /// **必须打全文，不能只打 runtimeType**：1.0.20 排查「通道建不出来」时，
+  /// 日志里只有 `通知初始化 失败：PlatformException`，看不出是哪个 code
+  /// （实际是 `invalid_icon`——R8 把通知小图标当不可达资源删了），白查一轮。
+  /// `PlatformException` 的 code/message 是插件自己写的枚举式字符串，不含用户数据；
+  /// 其它异常同样只来自插件初始化，不涉及任务内容。
   Future<bool> _bool(Future<bool> Function() body, String what) async {
     if (!supported) return false;
     try {
       return await body();
     } catch (e) {
-      debugPrint('$what 失败：${e.runtimeType}');
+      debugPrint('$what 失败：$e');
       return false;
     }
-  }
-}
-
-/// 真机用的 [NotificationSink]：转发到 `flutter_local_notifications` 插件。
-class PluginNotificationSink implements NotificationSink {
-  PluginNotificationSink([FlutterLocalNotificationsPlugin? plugin])
-      : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
-  final FlutterLocalNotificationsPlugin _plugin;
-
-  /// 非 Android 返回 null（`T? resolvePlatformSpecificImplementation<T>()`）。
-  AndroidFlutterLocalNotificationsPlugin? get _android =>
-      _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-
-  @override
-  Future<void> initialize(
-      {DidReceiveNotificationResponseCallback? onResponse}) async {
-    tzdata.initializeTimeZones(); // 只装载时区数据库；不调 setLocalLocation（§0.2）
-    // 22.3.1: `Future<bool?> initialize({required InitializationSettings settings,
-    //   DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
-    //   DidReceiveBackgroundNotificationResponseCallback? ...})`
-    await _plugin.initialize(
-      settings: const InitializationSettings(
-          android: AndroidInitializationSettings(kNotificationIcon)),
-      onDidReceiveNotificationResponse: onResponse,
-    );
-    // 22.x 只有单数版 `createNotificationChannel(AndroidNotificationChannel)`；
-    // AndroidNotificationChannel(this.id, this.name, {description, importance, …})
-    final AndroidFlutterLocalNotificationsPlugin? a = _android;
-    await a?.createNotificationChannel(const AndroidNotificationChannel(
-        kTaskChannelId, kTaskChannelName,
-        description: '清单任务的到期与提前提醒', importance: Importance.high));
-    await a?.createNotificationChannel(const AndroidNotificationChannel(
-        kChaoxingChannelId, kChaoxingChannelName,
-        description: '学习通作业与课堂活动的截止提醒', importance: Importance.high));
-  }
-
-  @override
-  Future<bool> requestPermission() async =>
-      // `requestNotificationsPermission()` → `Future<bool?>`：API 33+ 要
-      // POST_NOTIFICATIONS，更旧的版本是 no-op。
-      await _android?.requestNotificationsPermission() ?? false;
-
-  @override
-  Future<bool> isEnabled() async =>
-      // `areNotificationsEnabled()` → `Future<bool?>`：系统总开关与权限的综合结果。
-      await _android?.areNotificationsEnabled() ?? false;
-
-  @override
-  Future<void> cancelAll() => _plugin.cancelAll(); // `Future<void> cancelAll()`
-
-  @override
-  Future<void> schedule(ScheduledReminder item) async {
-    final Reminder r = item.reminder;
-    final bool fromChaoxing = r.kind == kChaoxingReminderKind;
-    // 22.3.1: `Future<void> zonedSchedule({required int id, required TZDateTime
-    //   scheduledDate, required NotificationDetails notificationDetails,
-    //   required AndroidScheduleMode androidScheduleMode, String? title,
-    //   String? body, String? payload, DateTimeComponents? matchDateTimeComponents})`
-    //   —— 前四个都是 **required 命名参数**（Android 实现里那个叫 scheduleMode）。
-    await _plugin.zonedSchedule(
-      id: item.id,
-      scheduledDate: tz.TZDateTime.from(r.at.toUtc(), tz.UTC), // §0.2 绝对时刻
-      notificationDetails: NotificationDetails(
-          // AndroidNotificationDetails(this.channelId, this.channelName, {...})：
-          // 通道 id/名仍是位置参数；子文本字段名是 `subText`（不是 `subtext`）。
-          android: AndroidNotificationDetails(
-              fromChaoxing ? kChaoxingChannelId : kTaskChannelId,
-              fromChaoxing ? kChaoxingChannelName : kTaskChannelName,
-              importance: Importance.high,
-              priority: Priority.high,
-              subText: r.subtext)),
-      androidScheduleMode: kAndroidScheduleMode,
-      title: r.title,
-      body: r.body,
-      payload: r.payload,
-    );
   }
 }

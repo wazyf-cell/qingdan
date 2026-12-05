@@ -26,6 +26,10 @@ const String kChaoxingExamListUrl =
     'https://mooc1.chaoxing.com/exam-ans/exam/test/examcode/examlist'
     '?edition=1&nohead=0&fid=';
 
+/// 网页版入口：超星个人首页。设置里「打开网页版学习通」从这里进，
+/// 用户在页面里自己点课程 / 作业 / 考试。
+const String kChaoxingWebHomeUrl = 'https://i.chaoxing.com';
+
 /// 详情地址；**返回 null 表示本应用打不开真实题目页**，界面要如实降级。
 ///
 /// 三个来源页各有各的判据，共同的底线是**缺参数就不拼**（宁可不给，也不给一条

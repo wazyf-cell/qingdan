@@ -143,7 +143,10 @@ void main() {
       sink.permission = false;
       await pumpSection(tester);
       expect(find.text('系统通知权限：未开启'), findsOneWidget);
-      expect(find.text('系统通知权限未开启，提醒不会响。'), findsOneWidget);
+      // v1.0.19：不再只写「提醒不会响」，要点名是哪一层拦了（应用权限 / 系统总开关）。
+      final Text reason = tester.widget<Text>(
+          find.byKey(const ValueKey<String>('notify-perm-reason')));
+      expect(reason.data, contains('应用没有获得通知权限'));
 
       await tester.tap(find.byKey(const ValueKey<String>('notify-task-lead')));
       await tester.pumpAndSettle();
@@ -166,7 +169,12 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey<String>('notify-perm-open')));
       await tester.pumpAndSettle();
-      expect(calls.map((MethodCall c) => c.method),
+      // v1.0.20：权限卡进场时会先读一次 notificationDiagnostics，这里只关心
+      // 「去开启」点了之后打了哪两条深链，所以先滤掉诊断调用。
+      expect(
+          calls
+              .map((MethodCall c) => c.method)
+              .where((String m) => m != 'notificationDiagnostics'),
           <String>['openAppNotificationSettings', 'openAppDetails'],
           reason: '严格版失败要回落应用详情页，两条都失败才说话');
       expect(find.textContaining('打不开，请手动到 系统设置 → 应用 → 清单 里找'), findsOneWidget);

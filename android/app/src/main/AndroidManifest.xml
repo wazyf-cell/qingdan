@@ -14,6 +14,13 @@
     <!-- 应用内更新（1.0.4）：下载发布页的 APK 后调起系统安装器。
          这不是「静默安装」——系统仍会弹一次确认；只有 root / 设备所有者才跳得过。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- 截屏搜题（v1.0.20）：悬浮球 + 截屏。
+         只在这个功能被用户手动点「启动悬浮球」时才用；答题页那条链路
+         仍然不申请无障碍、不点屏。三项都是系统运行时授权，随时可在
+         系统设置里撤掉，撤掉后功能只是启动不了，不影响清单与答题。 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <application
         android:label="@string/app_name"
         android:name="${applicationName}"
@@ -135,6 +142,14 @@
             android:name=".widgets.ChaoxingWidgetService"
             android:permission="android.permission.BIND_REMOTEVIEWS"
             android:exported="false"/>
+        <!-- 截屏搜题的前台服务。`foregroundServiceType="mediaProjection"` 不是
+             可选项：Android 14 起没有它就拿不到 MediaProjection（SecurityException），
+             而清单里缺 FOREGROUND_SERVICE_MEDIA_PROJECTION 则连 startForeground
+             都会失败。两条要一起在，缺一条就是「点了没反应」。 -->
+        <service
+            android:name=".screenqa.ScreenQaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection"/>
         <!-- 把缓存目录里的 APK 以 content:// 交给系统安装器：Android 7+ 直接
              传 file:// 会抛 FileUriExposedException。authority 必须与
              SystemIntents.kt 里拼的 "<包名>.fileprovider" 一致。 -->

@@ -13,7 +13,6 @@ library;
 ///
 /// **必须是 IIFE**：`extract()` 走 `evaluateJavascript(source:)`，那里只接受
 /// 表达式，顶层 `return` 会直接语法错误（真机实测：返回空 → 0 题）。
-/// 注入后在页面里同步执行，串成 `(function(){ … return JSON.stringify(…) })()`。
 const String kExtractQuestionsJs = r'''
 (function () {
 const norm = function (s) { return String(s || '').replace(/\s+/g, ' ').trim(); };
@@ -25,7 +24,6 @@ const mapOpts = function (rows) {
     return { letter: sp ? (sp.getAttribute('data') || '') : '', text: norm(t) };
   }).filter(function (o) { return o.letter; });
 };
-// 小题题干：取选项行所在区块的文本，再减掉各选项自身文字。
 const groupStem = function (row) {
   var box = row.parentElement;
   if (!box) return '';
@@ -56,9 +54,6 @@ qs.forEach(function (q) {
     .map(function (i) { return i.src; })
     .filter(function (s) { return s && /^https?:/.test(s); })
     .slice(0, 3);
-
-  // 复合题：选项 span 带 qid 且不等于主 qid（= 主qid+小题uuid）。每个小题
-  // 单独成一条快照，填写时按 scope 收窄，避免点到别的小题的同字母选项。
   var groups = {};
   var order = [];
   rows.forEach(function (o) {
@@ -68,7 +63,6 @@ qs.forEach(function (q) {
     if (!groups[sc]) { groups[sc] = []; order.push(sc); }
     groups[sc].push(o);
   });
-
   if (!order.length) {
     out.push({ index: out.length + 1, qid: qid, scope: '', type: typeName,
       stem: stem, options: mapOpts(rows), images: imgs });
@@ -88,6 +82,7 @@ qs.forEach(function (q) {
 return JSON.stringify(out);
 })()
 ''';
+
 
 /// 填充一题（异步）：args 里传 `payload`（JSON 字符串：qid / type / letters / blanks）。
 /// 返回 JSON：{ ok, detail, clicked, filled, current }。
@@ -190,6 +185,23 @@ if (p.type === 'multiple') {
   }
 }
 
+// 偶发补偿（2026-12-02 HONOR 实测）：第 2 题点了 2 次页面却没进入选中态，
+// 同一脚本重跑同题即成功——判定是页面保存握手偶发滞后。点击是幂等的
+// （只点「未选中」的目标），补一轮不会把已选中的选项点掉；仍不中才判失败。
+// 只补一轮，避免「待重做」页（点击只闪高亮、永远不选中）把耗时翻倍。
+const missingLetters = function () {
+  return letters.filter(function (l) {
+    const o = findOpt(l);
+    return !o || !isSelected(o);
+  });
+};
+if (letters.length > 0 && missingLetters().length > 0) {
+  for (let i = 0; i < letters.length; i++) {
+    const o = findOpt(letters[i]);
+    if (o && !isSelected(o)) { o.click(); clicked++; await waitSave(); }
+  }
+}
+
 // 「点击 0 次」不等于失败：重跑时目标选项本来就已选中（addChoice 是 toggle，
 // 幂等跳过正是预期）。只有目标选项存在却仍未选中，才算失败。
 let satisfied = letters.length === 0;
@@ -202,12 +214,19 @@ if (!satisfied) {
 }
 
 const hid = document.getElementById('answer' + qid);
-const cur = hid ? hid.value : '';
+const cur = hid ? String(hid.value || '') : '';
+// 2026-12-01 真机：整卷页处于「未达到及格线，请重做」时点选项只高亮、不选中，
+// 旧的 `ok = clicked > 0 || satisfied` 会把这种空点报成成功（41 成功、页面零变化）。
+// 现在只认「目标选项确实处于选中态」；隐藏域里已有该答案也算（页面自绘选中态时）。
+const norm = function (x) { return String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+const curOk = letters.length > 0 && norm(cur).indexOf(norm(letters.join(''))) >= 0;
 return JSON.stringify({
-  ok: clicked > 0 || satisfied,
-  detail: clicked > 0
-    ? '点击 ' + clicked + ' 次'
-    : (satisfied ? '已是目标状态，跳过点击' : '未找到目标选项：' + letters.join(',')),
+  ok: satisfied || curOk,
+  detail: (satisfied || curOk)
+    ? (clicked > 0 ? '点击 ' + clicked + ' 次' : '已是目标状态，跳过点击')
+    : (clicked > 0
+      ? '点击 ' + clicked + ' 次但页面没选中：这道题现在不能作答（试试点页面里的「重做」）'
+      : '未找到目标选项：' + letters.join(',')),
   clicked: clicked,
   filled: 0,
   current: cur

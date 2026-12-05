@@ -2,6 +2,7 @@
 ///
 /// 令牌输入框只在这里出现，保存时直接写系统凭据库；界面只回显「已保存」，
 /// 不回显任何片段（与 AI Key、云盘密码同一铁律）。
+/// 表单件在 `answer_bank_editor_fields.dart`，导入胶水在 `answer_bank_editor_import.dart`。
 library;
 
 import 'package:flutter/material.dart';
@@ -9,12 +10,12 @@ import 'package:provider/provider.dart';
 
 import 'package:qingdan/application/answer_bank_client.dart';
 import 'package:qingdan/domain/answer_bank.dart';
-import 'package:qingdan/domain/answer_bank_import.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
-import 'answer_bank_import_dialog.dart';
+import 'answer_bank_editor_fields.dart';
+import 'answer_bank_editor_import.dart';
 import 'answer_bank_model.dart';
 
 /// 打开编辑页；[profile] 为 null 表示新建。
@@ -157,8 +158,8 @@ class _BankEditorPageState extends State<_BankEditorPage> {
             ),
             const SizedBox(height: AppDimens.s12),
           ],
-          _field('名称', _name, key: 'bank-name'),
-          _field('题库地址（POST 到 /search 这类接口）', _url,
+          bankField('名称', _name, key: 'bank-name'),
+          bankField('题库地址（POST 到 /search 这类接口）', _url,
               key: 'bank-url', hint: 'https://example.com/search'),
           Row(
             children: <Widget>[
@@ -176,36 +177,21 @@ class _BankEditorPageState extends State<_BankEditorPage> {
             ],
           ),
           const SizedBox(height: AppDimens.s12),
-          Text('请求体模板（${r"${title}"} / ${r"${options}"} / ${r"${type}"} / ${r"${token}"} 会被替换）',
+          Text(
+              '请求体模板（${r"${title}"} / ${r"${question}"} / ${r"${options}"} / '
+              '${r"${type}"} / ${r"${token}"} 会被替换）',
               style: AppTypography.meta.copyWith(color: colors.textSecondary)),
           const SizedBox(height: AppDimens.s4),
-          TextField(
-            key: const ValueKey<String>('bank-body'),
-            controller: _body,
-            maxLines: 6,
-            style: AppTypography.meta,
-            decoration: const InputDecoration(border: OutlineInputBorder()),
-          ),
+          BankBodyField(controller: _body),
           const SizedBox(height: AppDimens.s12),
-          _field('认证请求头名（留空不带令牌）', _auth, key: 'bank-auth'),
-          TextField(
-            key: const ValueKey<String>('bank-token'),
-            controller: _token,
-            obscureText: true,
-            decoration: InputDecoration(
-              labelText: '令牌',
-              hintText: _hasStoredToken ? '已保存，留空则不改' : '可选',
-            ),
-          ),
+          bankField('认证请求头名（留空不带令牌）', _auth, key: 'bank-auth'),
+          BankTokenField(controller: _token, hasStored: _hasStoredToken),
           const SizedBox(height: AppDimens.s12),
-          ExpansionTile(
-            title: const Text('响应字段（非标准题库才需要改）'),
-            children: <Widget>[
-              _field('数据路径（答案在最外层填 .）', _dataPath, key: 'bank-data-path'),
-              _field('题干字段', _qField, key: 'bank-q-field'),
-              _field('答案字段', _aField, key: 'bank-a-field'),
-              _field('解析字段', _eField, key: 'bank-e-field'),
-            ],
+          BankResponseFields(
+            dataPath: _dataPath,
+            questionField: _qField,
+            answerField: _aField,
+            explanationField: _eField,
           ),
           const SizedBox(height: AppDimens.s8),
           Wrap(
@@ -238,18 +224,6 @@ class _BankEditorPageState extends State<_BankEditorPage> {
                 AppTypography.meta.copyWith(color: colors.textFaint, height: 1.4),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _field(String label, TextEditingController c,
-      {required String key, String? hint}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppDimens.s8),
-      child: TextField(
-        key: ValueKey<String>(key),
-        controller: c,
-        decoration: InputDecoration(labelText: label, hintText: hint),
       ),
     );
   }
@@ -298,24 +272,25 @@ class _BankEditorPageState extends State<_BankEditorPage> {
   }
 
   Future<void> _importJson() async {
-    final String? text = await showBankImportDialog(context);
-    if (text == null || text.trim().isEmpty || !mounted) return;
-    try {
-      final BankImport imported = importAnswererWrapper(text, _current());
-      setState(() {
-        _p = imported.profile;
-        _name.text = imported.profile.name;
-        _url.text = imported.profile.url;
-        _body.text = imported.profile.bodyTemplate;
-        _auth.text = imported.profile.authHeader;
-        _method = imported.profile.method.toUpperCase() == 'GET' ? 'GET' : 'POST';
-        if (imported.token.isNotEmpty) _token.text = imported.token;
-        _note = imported.warning.isEmpty
-            ? '已导入：检查地址与请求体后点「测试连通」'
-            : '已导入。注意：${imported.warning}';
-      });
-    } on FormatException catch (e) {
-      setState(() => _note = '导入失败：${e.message}');
+    final BankImportOutcome? imported =
+        await pickAndImportBankJson(context, _current());
+    if (imported == null || !mounted) return;
+    if (!imported.ok) {
+      setState(() => _note = '导入失败：${imported.error}');
+      return;
     }
+    final AnswerBankProfile p = imported.profile!;
+    setState(() {
+      _p = p;
+      _name.text = p.name;
+      _url.text = p.url;
+      _body.text = p.bodyTemplate;
+      _auth.text = p.authHeader;
+      _method = p.method.toUpperCase() == 'GET' ? 'GET' : 'POST';
+      if (imported.token.isNotEmpty) _token.text = imported.token;
+      _note = imported.warning.isEmpty
+          ? '已导入：检查地址与请求体后点「测试连通」'
+          : '已导入。注意：${imported.warning}';
+    });
   }
 }

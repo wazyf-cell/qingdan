@@ -6,10 +6,11 @@ import 'package:qingdan/theme/app_typography.dart';
 
 import 'settings_nav.dart';
 
-/// 设置入口：桌面端对话框容器（七节，与手机一级页同一份 [settingsEntries]）。
+/// 设置入口：桌面端对话框容器（扁平的二级节列表，与手机的五组同一份
+/// [settingsEntries] 展开顺序）。
 ///
 /// 形态：左侧导航 + 右侧内容区。窄屏不用这个对话框（640×440 比手机屏还宽，
-/// 右栏被挤没），走 `settings_page.dart` 的「一级列表 → 二级整页」。
+/// 右栏被挤没），走 `settings_page.dart` 的「五组一级 → 二级整页」。
 /// 节组件两端共用，不复制。
 void showSettingsDialog(BuildContext context) {
   showGeneralDialog(
@@ -82,15 +83,23 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   style: AppTypography.panelTitle
                       .copyWith(color: colors.textPrimary)),
             ),
-            for (final SettingsEntry entry in _entries)
-              _NavItem(
-                icon: entry.icon,
-                label: entry.title,
-                selected: _section == entry.id,
-                colors: colors,
-                onTap: () => setState(() => _section = entry.id),
+            // 节的条目会随功能增长（v1.0.19 已经十个），写死 Column 迟早撑破
+            // 440 高的固定窗口。导航栏自己滚，标题与「关闭」钉住不动。
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: <Widget>[
+                  for (final SettingsEntry entry in _entries)
+                    _NavItem(
+                      icon: entry.icon,
+                      label: entry.title,
+                      selected: _section == entry.id,
+                      colors: colors,
+                      onTap: () => setState(() => _section = entry.id),
+                    ),
+                ],
               ),
-            const Spacer(),
+            ),
             Padding(
               padding: const EdgeInsets.all(AppDimens.s16),
               child: Text('关闭',

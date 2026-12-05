@@ -4,15 +4,28 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qingdan/domain/answer_bank.dart';
+import 'package:qingdan/domain/answer_bank_chain.dart';
+import 'package:qingdan/domain/answer_mode.dart';
 import 'package:qingdan/features/settings/answer_bank_model.dart';
 import 'package:qingdan/features/settings/answer_bank_section.dart';
 import 'package:qingdan/sync/secure_store.dart';
 import 'package:qingdan/theme/app_theme.dart';
 
+/// 题库节的统一外壳：Provider 挂在 MaterialApp 之上（真机就是这样）。
+Widget _section(AnswerBankModel model) => ChangeNotifierProvider<AnswerBankModel>.value(
+      value: model,
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(
+          body: SingleChildScrollView(child: AnswerBankSection()),
+        ),
+      ),
+    );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('题库节：空态、添加入口、AI 兜底开关都在', (WidgetTester tester) async {
+  testWidgets('题库节：空态、添加入口、答题来源三档都在', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final AnswerBankModel model = AnswerBankModel(secure: InMemorySecureStore());
     await model.load();
@@ -29,7 +42,11 @@ void main() {
 
     expect(find.byKey(const ValueKey<String>('bank-set-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>(kBankSectionAddKey)), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('bank-fallback')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('bank-mode-group')), findsOneWidget);
+    for (final AnswerMode m in AnswerMode.values) {
+      expect(find.byKey(ValueKey<String>('bank-mode-${m.name}')), findsOneWidget);
+    }
+    expect(find.text('题库 + AI 兜底'), findsOneWidget);
   });
 
   testWidgets('题库节：有配置时列出并标出生效项', (WidgetTester tester) async {
@@ -84,6 +101,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(model.banks.first.enabled, isFalse);
     expect(find.textContaining('查题顺序：乙库'), findsOneWidget);
+  });
+
+  testWidgets('一键添加免费题库：补齐三家，重复入口随即消失',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final AnswerBankModel model = AnswerBankModel(secure: InMemorySecureStore());
+    await model.load();
+    await tester.pumpWidget(_section(model));
+
+    expect(find.byKey(const ValueKey<String>('bank-set-import-free')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('bank-set-import-free')));
+    await tester.pumpAndSettle();
+
+    expect(model.banks, hasLength(3));
+    expect(model.banks.map((AnswerBankProfile p) => p.url),
+        contains('https://cx.icodef.com/wyn-nb?v=4'));
+    expect(model.banks.map((AnswerBankProfile p) => p.url),
+        contains('http://lyck6.cn/scriptService/api/autoFreeAnswer'));
+    expect(find.byKey(const ValueKey<String>('bank-set-import-free')),
+        findsNothing, reason: '三家都加过了就不该再入口');
+  });
+
+  testWidgets('溢出菜单：下移改变顺序并把 order 重排', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final AnswerBankModel model = AnswerBankModel(secure: InMemorySecureStore());
+    await model.load();
+    await model.upsert(const AnswerBankProfile(
+        id: 'a', name: '甲库', url: 'http://127.0.0.1:18081/a'));
+    await model.upsert(const AnswerBankProfile(
+        id: 'b', name: '乙库', url: 'http://127.0.0.1:18081/b'));
+    await model.upsert(const AnswerBankProfile(
+        id: 'c', name: '丙库', url: 'http://127.0.0.1:18081/c'));
+    await tester.pumpWidget(_section(model));
+
+    await tester.tap(find.byKey(const ValueKey<String>('bank-set-menu-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下移（后查）'));
+    await tester.pumpAndSettle();
+
+    expect(model.banks.map((AnswerBankProfile p) => p.id),
+        <String>['b', 'a', 'c']);
+    expect(model.banks.map((AnswerBankProfile p) => p.order), <int>[0, 1, 2]);
+  });
+
+  testWidgets('状态点：查过一次后每行显示上一轮结果', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final AnswerBankModel model = AnswerBankModel(secure: InMemorySecureStore());
+    await model.load();
+    await model.upsert(const AnswerBankProfile(
+        id: 'b1', name: '本地题库', url: 'http://127.0.0.1:18081/search'));
+    await tester.pumpWidget(_section(model));
+    expect(find.byKey(const ValueKey<String>('bank-set-status-b1')), findsNothing);
+
+    model.setLastReports(const <BankLinkReport>[
+      BankLinkReport(id: 'b1', name: '本地题库', state: BankLinkState.hit),
+    ]);
+    await tester.pump();
+    expect(find.byKey(const ValueKey<String>('bank-set-status-b1')),
+        findsOneWidget);
   });
 
   test('关闭 AI 兜底会落盘，重启后仍是关', () async {

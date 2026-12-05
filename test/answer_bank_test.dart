@@ -85,19 +85,21 @@ void main() {
   test('题库答案走 parseAnswer：字母、判断题对错、多空都归一', () {
     final AnswerOption a = const AnswerOption(letter: 'A', text: '对');
     final AnswerOption b = const AnswerOption(letter: 'B', text: '错');
-    final QuestionAnswer judge = answerFromBank(
+    final QuestionAnswer? judge = answerFromBank(
       _q('判断题', type: AnswerQuestionType.judge,
           options: <AnswerOption>[a, b]),
       const BankHit(question: '判断题', answer: '对'),
     );
-    expect(judge.letters, <String>['A']);
+    expect(judge, isNotNull);
+    expect(judge!.letters, <String>['A']);
     expect(judge.source, AnswerSourceKind.bank);
 
-    final QuestionAnswer blank = answerFromBank(
+    final QuestionAnswer? blank = answerFromBank(
       _q('1+1=__，2+2=__', type: AnswerQuestionType.blank),
       const BankHit(question: '1+1', answer: '2#4'),
     );
-    expect(blank.blanks, <String>['2', '4']);
+    expect(blank, isNotNull);
+    expect(blank!.blanks, <String>['2', '4']);
     expect(blank.source, AnswerSourceKind.bank);
   });
 
@@ -230,5 +232,37 @@ void main() {
     };
     expect(parseBankHits(failed, imported.profile), isEmpty);
     expect(bankErrorText(failed, imported.profile), '额度不足');
+  });
+
+  // 2026-12-05 复审：tikuAdapter 的 `answer.allAnswer` 是三层数组，
+  // 旧代码对数组用 `.toString()`，答案会变成字面量「[A, B]」——
+  // 校验只看「不是错误词、长度够」，于是整串被填进答题框。
+  test('嵌套数组答案：拍平成 # 分隔，不写成字面量 [A, B]', () {
+    final Object? json = jsonDecode(
+        '{"data":[{"question":"下列哪个是质数？","answer":[["A","B"]]}]}');
+    final List<BankHit> hits = parseBankHits(json, _p);
+    expect(hits.single.answer, 'A#B');
+  });
+
+  test('二元组的答案本身是数组、外面再套一层也认', () {
+    final Object? two = jsonDecode('{"data":[["q",["A","B"]]]}');
+    expect(parseBankHits(two, _p).single.answer, 'A#B');
+    final Object? wrapped = jsonDecode('{"data":[[["q","A"]]]}');
+    final List<BankHit> hits = parseBankHits(wrapped, _p);
+    expect(hits.single.question, 'q');
+    expect(hits.single.answer, 'A');
+  });
+
+  test('「暂无答案」是提示语不是答案：整条命中被滤掉', () {
+    final Object? json = jsonDecode(
+        '{"data":[{"question":"q","answer":"暂无答案"}]}');
+    expect(parseBankHits(json, _p), isEmpty);
+  });
+
+  test('失败原因藏在 dataPath 指到的那层 msg 里也要读到', () {
+    final Object? json = jsonDecode(
+        '{"success":false,"data":{"code":0,"data":"","msg":"令牌无效"}}');
+    final AnswerBankProfile p = _p.copyWith(dataPath: 'data', answerField: 'data');
+    expect(bankErrorText(json, p), '令牌无效');
   });
 }

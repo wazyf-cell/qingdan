@@ -1,8 +1,11 @@
-/// M7.1 AI 答题的纯数据模型（无 IO，可单测）。
-///
-/// 这里的类型只描述「一道题长什么样、一个答案长什么样」，
-/// 不关心 DOM、不关心 HTTP，也不碰 Flutter。
+/// M7.1 AI 答题的纯数据模型（无 IO，可单测）：只描述「一道题长什么样、一个答案长
+/// 什么样」，不关心 DOM、不关心 HTTP，也不碰 Flutter。
 library;
+
+import 'ai_local_host.dart';
+
+// 汇总单列一份：本文件守 300 行。
+export 'answer_session_summary.dart';
 
 /// 支持的三种协议。UI 上按这个名字展示，序列化也用它。
 enum AiProtocol {
@@ -56,6 +59,10 @@ class AiProfile {
 
   /// 系统凭据库里本配置的 Key 键名。
   String get keyRef => 'answer.ai.$id.key';
+
+  /// 基址指本机/局域网时可以不带 Key（见 [isLocalBaseUrl]）。自建中转、one-api、
+  /// ollama、`adb reverse` 出来的端口普遍不校验鉴权；云服务地址仍要求填 Key。
+  bool get allowsEmptyKey => isLocalBaseUrl(resolvedBaseUrl);
 
   AiProfile copyWith({
     String? name,
@@ -111,12 +118,19 @@ enum AnswerQuestionType {
   final String label;
 
   /// 把学习通 `typename` / `typeName` 的中文串归一。
+  ///
+  /// 复合题 / 共用选项 / 阅读理解都是「一组小题，每题若干选项」，小题按单题处理；
+  /// 简答 / 名词解释 / 论述没有独立枚举，走填空通道（原文另行标记为 essay）。
+  static const List<String> _blankWords = <String>[
+    '填空', '简答', '名词解释', '论述', '辨析', '分析', '主观', '问答'];
+  static const List<String> _choiceWords = <String>[
+    '单选', '共用', '阅读', '材料', '复合', '组合'];
   static AnswerQuestionType fromChaoxing(String raw) {
     final String s = raw.replaceAll(RegExp(r'\s'), '');
     if (s.contains('多选')) return AnswerQuestionType.multiple;
     if (s.contains('判断')) return AnswerQuestionType.judge;
-    if (s.contains('填空')) return AnswerQuestionType.blank;
-    if (s.contains('单选')) return AnswerQuestionType.single;
+    if (_blankWords.any(s.contains)) return AnswerQuestionType.blank;
+    if (_choiceWords.any(s.contains)) return AnswerQuestionType.single;
     return AnswerQuestionType.unknown;
   }
 }
@@ -141,6 +155,7 @@ class QuestionSnapshot {
     required this.stem,
     required this.options,
     this.scope = '',
+    this.subjective = false,
     this.imageUrls = const <String>[],
     this.imageDataUrls = const <String>[],
   });
@@ -151,15 +166,21 @@ class QuestionSnapshot {
   /// 学习通的 qid（`data` 属性）。
   final String qid;
 
-  /// 复合题小题的选项作用域（`span.num_option` 的 qid）；单题为空。
-  ///
-  /// 复合题下多个小题各有 A/B/C，只按字母找会点到别的小题的同字母选项，
-  /// 所以填写时要把它带回去收窄。
+  /// 复合题小题的选项作用域（`span.num_option` 的 qid）；单题为空。同一复合题下
+  /// 各小题都有 A/B/C，只按字母找会点到别的小题，填写时要带回去收窄。
   final String scope;
 
   final AnswerQuestionType type;
   final String stem;
   final List<AnswerOption> options;
+
+  /// 主观题（简答 / 名词解释 / 论述 / 辨析 / 分析 / 问答）。
+  ///
+  /// 主观题与填空共用 [AnswerQuestionType.blank] 这条「写进文本框」的通道，但
+  /// **来源**该相反：填空的答案是确定的词，题库更准；简答是成段论述，题库几乎
+  /// 只会回一句错误提示或一句干瘪的话。所以主观题一次题库请求都不发，直接问 AI
+  /// （M7.5 Q3，见 `AnswerSolver.bankSolve`）。
+  final bool subjective;
 
   /// 题内图片的远程地址（提取阶段拿到，作答前由调用方转 data URL）。
   final List<String> imageUrls;
@@ -175,10 +196,13 @@ class QuestionSnapshot {
 /// 置信度分级：低于 0.7 记为待确认。
 enum AnswerConfidence { high, medium, low }
 
-/// 答案从哪来：AI 模型，还是题库（脚本源）。逐题列表按它打标。
+/// 答案从哪来：AI 模型、题库（脚本源），或压根没问到答案。
+///
+/// `none` 给「根本没问过」的失败占位：这类记录没走 AI，却因默认来源是 AI 被记进「AI N」。
 enum AnswerSourceKind {
   ai('AI'),
-  bank('题库');
+  bank('题库'),
+  none('未命中');
 
   const AnswerSourceKind(this.label);
 
@@ -202,6 +226,7 @@ class QuestionAnswer {
     this.explanation = '',
     this.error,
     this.source = AnswerSourceKind.ai,
+    this.sourceLabel = '',
   });
 
   final int index;
@@ -214,13 +239,19 @@ class QuestionAnswer {
   /// 这道题的答案来自哪里（题库命中 / AI 生成）。默认 AI，与 M7.1 行为一致。
   final AnswerSourceKind source;
 
+  /// 具体是谁给的（题库名 / AI 配置名）。空串 = 没记，汇总里只显示大类。
+  final String sourceLabel;
+
   /// 非空 = 本题失败（超时/解析失败），UI 记入「失败」。
   final String? error;
 
   bool get isFailure => error != null;
   bool get isLowConfidence => !isFailure && confidence < 0.7;
 
-  factory QuestionAnswer.failure(int index, String qid, String error) =>
+  /// [error] 非空 = 失败。默认来源记 AI（解析/请求失败都在模型这条路上）；编排层
+  /// 「没答、没走模型」类失败要显式传 [AnswerSourceKind.none]，否则会算进「AI N」。
+  factory QuestionAnswer.failure(int index, String qid, String error,
+          {AnswerSourceKind source = AnswerSourceKind.ai}) =>
       QuestionAnswer(
         index: index,
         qid: qid,
@@ -228,6 +259,7 @@ class QuestionAnswer {
         blanks: const <String>[],
         confidence: 0,
         error: error,
+        source: source,
       );
 
   /// 识别成功但填写失败：保留答案与置信度，只补一条错误，便于逐题排查。
@@ -240,10 +272,12 @@ class QuestionAnswer {
         explanation: explanation,
         error: error,
         source: source,
+        sourceLabel: sourceLabel,
       );
 
-  /// 换来源标记（题库命中后打标）。
-  QuestionAnswer withSource(AnswerSourceKind kind) => QuestionAnswer(
+  /// 换来源标记（题库命中后打标）。[label] = 具体哪个库 / 哪份 AI 配置。
+  QuestionAnswer withSource(AnswerSourceKind kind, {String? label}) =>
+      QuestionAnswer(
         index: index,
         qid: qid,
         letters: letters,
@@ -252,32 +286,6 @@ class QuestionAnswer {
         explanation: explanation,
         error: error,
         source: kind,
+        sourceLabel: label ?? sourceLabel,
       );
-}
-
-/// 一次答题会话的汇总（顶部横条用）。
-class AnswerSessionSummary {
-  const AnswerSessionSummary({
-    required this.total,
-    required this.succeeded,
-    required this.pending,
-    required this.failed,
-    required this.inputTokens,
-    required this.outputTokens,
-    required this.startedAt,
-    this.finishedAt,
-  });
-
-  final int total;
-  final int succeeded;
-  final int pending;
-  final int failed;
-  final int inputTokens;
-  final int outputTokens;
-  final DateTime startedAt;
-  final DateTime? finishedAt;
-
-  int get totalTokens => inputTokens + outputTokens;
-
-  Duration get elapsed => (finishedAt ?? startedAt).difference(startedAt);
 }

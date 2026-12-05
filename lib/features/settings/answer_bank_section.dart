@@ -1,23 +1,32 @@
 /// 设置 · 题库答题节（M7.2）：多份题库配置、一份生效、AI 兜底开关。
 ///
 /// 题库是「脚本源」的答案来源：按题现查，命中率靠题干匹配，不会把整卷一次性
-/// 发给第三方。本节只管配置，不发起作答。
+/// 发给第三方。本节只管配置，不发起作答。站点弹层在 `answer_bank_sites_sheet.dart`。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:qingdan/domain/answer_bank.dart';
+import 'package:qingdan/domain/answer_bank_chain.dart';
 import 'package:qingdan/domain/answer_bank_presets.dart';
-import 'package:qingdan/platform/system_intents.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
 import 'answer_bank_editor.dart';
 import 'answer_bank_model.dart';
+import 'answer_bank_sites_sheet.dart';
+import 'answer_mode_picker.dart';
 
 const String kBankSectionAddKey = 'bank-set-add';
+
+/// 免费档就能用的三家：一键补齐，省去逐个点「模板」。
+const Set<String> _kFreeSiteNames = <String>{
+  'OCS 题库（ICodeF）',
+  '万能题库',
+  '爱点题库',
+};
 
 class AnswerBankSection extends StatelessWidget {
   const AnswerBankSection({super.key, this.showTitle = true});
@@ -29,6 +38,7 @@ class AnswerBankSection extends StatelessWidget {
     final AppColors colors = AppColors.of(context);
     final AnswerBankModel model = context.watch<AnswerBankModel>();
     final AnswerBankProfile? active = model.active;
+    final List<BankSite> free = _missingFree(model);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -42,7 +52,7 @@ class AnswerBankSection extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppDimens.s8),
             child: Text(
-                '还没有题库。添加一份后，答题时先查题库，查不到再交给 AI。',
+                '还没有题库。要用题库作答就添加一份；只选「仅 AI」可以不加。',
                 key: const ValueKey<String>('bank-set-empty'),
                 style: AppTypography.meta.copyWith(color: colors.textSecondary)),
           ),
@@ -58,8 +68,19 @@ class AnswerBankSection extends StatelessWidget {
               '${kBankSites.length} 站：能导入 JSON 的直接接入，其余网页查题',
               style: AppTypography.meta),
           trailing: const Icon(Icons.chevron_right, size: 20),
-          onTap: () => _showSites(context),
+          onTap: () => showBankSitesSheet(context),
         ),
+        if (free.isNotEmpty)
+          ListTile(
+            key: const ValueKey<String>('bank-set-import-free'),
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: AppDimens.s4),
+            leading: const Icon(Icons.download_done, size: 20),
+            title: Text('一键添加免费题库（${free.length} 份）'),
+            subtitle: Text('${free.map((BankSite s) => s.name).join('、')}；令牌在各自编辑页补',
+                style: AppTypography.meta),
+            onTap: () => _importFree(context, model, free),
+          ),
         ListTile(
           key: const ValueKey<String>(kBankSectionAddKey),
           dense: true,
@@ -70,157 +91,44 @@ class AnswerBankSection extends StatelessWidget {
               style: AppTypography.meta),
           onTap: () => showAnswerBankEditor(context),
         ),
-        SwitchListTile(
-          key: const ValueKey<String>('bank-fallback'),
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: AppDimens.s4),
-          value: model.aiFallback,
-          onChanged: (bool v) => model.setAiFallback(v),
-          title: const Text('题库查不到时交给 AI'),
-          subtitle: Text('关掉就只用题库：查不到直接记失败，不发模型请求',
-              style: AppTypography.meta),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: AppDimens.s8),
-          child: Text(
-            '查题顺序：${_chainHint(model)}。多份启用会依次查，第一份命中就用；'
-            '只想用一份，把其余关掉即可。题库按题现查、不缓存答案；'
-            '令牌只存系统凭据库。',
-            key: const ValueKey<String>('bank-set-hint'),
-            style: AppTypography.meta
-                .copyWith(color: colors.textFaint, height: 1.4),
-          ),
-        ),
+        AnswerModePicker(mode: model.mode, onChanged: model.setMode),
+        _ChainPreview(model: model),
       ],
     );
   }
 
-  /// 顺序说明：优先的那份在前，其余按列表顺序；一份都没启用就说清楚。
-  static String _chainHint(AnswerBankModel model) {
-    final List<AnswerBankProfile> chain = model.queryables;
-    if (chain.isEmpty) return '没有启用的题库';
-    return chain
-        .map((AnswerBankProfile p) => p.name.trim().isEmpty ? '未命名' : p.name.trim())
-        .join(' → ');
+  /// 还没加的那几家免费题库（URL 已在列表里就算加过了）。
+  static List<BankSite> _missingFree(AnswerBankModel model) {
+    final Set<String> urls = <String>{
+      for (final AnswerBankProfile p in model.banks) p.url.trim(),
+    };
+    return <BankSite>[
+      for (final BankSite s in kApiSites)
+        if (_kFreeSiteNames.contains(s.name) &&
+            s.template != null &&
+            !urls.contains(s.template!.apiUrl))
+          s,
+    ];
   }
 
-  Future<void> _showSites(BuildContext context) {
-    // Provider 在本页的上面，弹层是新的路由、读不到它：这里先把 model 取出来，
-    // 再把「本页的 context」一并交给模板按钮用，别在弹层里 context.read。
-    final AnswerBankModel model = context.read<AnswerBankModel>();
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext ctx) {
-        final AppColors c = AppColors.of(ctx);
-        return SafeArea(
-          child: SizedBox(
-            height: MediaQuery.of(ctx).size.height * 0.62,
-            child: ListView(
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                      AppDimens.s16, AppDimens.s16, AppDimens.s16, AppDimens.s4),
-                  child: Text('常见题库网站',
-                      style: AppTypography.panelTitle
-                          .copyWith(color: c.textPrimary)),
-                ),
-                _groupHeader(ctx, '能直接接入（站内复制配置 → 导入 JSON）'),
-                for (final BankSite s in kBankSites)
-                  if (s.kind == BankSiteKind.jsonConfig)
-                    _siteTile(ctx, s,
-                        onTemplate: s.template == null
-                            ? null
-                            : () => _useTemplate(context, model, ctx, s)),
-                _groupHeader(ctx, '支持同一契约，但要手填地址与令牌'),
-                for (final BankSite s in kBankSites)
-                  if (s.kind == BankSiteKind.manualConfig) _siteTile(ctx, s),
-                _groupHeader(ctx, '网页查题（复制题干人工核对）'),
-                for (final BankSite s in kBankSites)
-                  if (s.kind == BankSiteKind.webSearch) _siteTile(ctx, s),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                      AppDimens.s16, AppDimens.s4, AppDimens.s16, AppDimens.s16),
-                  child: Text(
-                    '第一组能在站内复制整份 answererWrapper 配置，回本页「添加题库」旁的'
-                    '导入入口粘贴即可；第二组只给契约、不给配置，地址与令牌要自己填；'
-                    '第三组没有接口，只能人工搜。',
-                    style: AppTypography.meta
-                        .copyWith(color: c.textFaint, height: 1.4),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _groupHeader(BuildContext context, String text) {
-    final AppColors c = AppColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppDimens.s16, AppDimens.s12, AppDimens.s16, AppDimens.s4),
-      child: Text(text,
-          style: AppTypography.meta.copyWith(color: c.textFaint)),
-    );
-  }
-
-  Widget _siteTile(BuildContext context, BankSite s,
-      {VoidCallback? onTemplate}) {
-    return ListTile(
-      key: ValueKey<String>('bank-site-${s.name}'),
-      dense: true,
-      title: Text(s.name),
-      subtitle: Text(s.note, style: AppTypography.meta),
-      isThreeLine: true,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (onTemplate != null)
-            TextButton(
-              key: ValueKey<String>('bank-site-template-${s.name}'),
-              onPressed: onTemplate,
-              child: const Text('模板'),
-            ),
-          TextButton(
-            key: ValueKey<String>('bank-site-open-${s.name}'),
-            onPressed: () => _openSite(context, s.url),
-            child: const Text('打开'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 用站点公开契约预填一份配置：地址、方法、请求体、字段路径都填好，
-  /// 只留令牌要用户自己粘——令牌永远不预置、不写进代码。
-  Future<void> _useTemplate(BuildContext pageContext, AnswerBankModel model,
-      BuildContext sheetContext, BankSite s) async {
-    Navigator.of(sheetContext).pop();
-    await showAnswerBankEditor(
-      pageContext,
-      profile: profileFromTemplate(s, model.newId()),
-      asNew: true,
-      hint: s.template?.hint ?? '',
-    );
-  }
-
-  Future<void> _openSite(BuildContext context, String url) async {
-    final bool ok = await SystemIntents.openUrl(url);
-    if (ok || !context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('打不开浏览器。地址是 $url')));
+  Future<void> _importFree(
+      BuildContext context, AnswerBankModel model, List<BankSite> sites) async {
+    for (final BankSite s in sites) {
+      await model.upsert(profileFromTemplate(s, model.newId()));
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('已添加 ${sites.length} 份免费题库；令牌可在各自编辑页补，'
+            '也可以先不加令牌试连通')));
   }
 
   Widget _tile(BuildContext context, AppColors colors, AnswerBankModel model,
       AnswerBankProfile p, bool active) {
     // 停用的那份既不算「优先」也不算「启用」：它是被排除在查询链外的配置，
     // 只保留星标按钮让人随时把它设回优先。
-    final String state =
-        !p.enabled ? '已停用' : (active ? '优先' : '启用');
+    final String state = !p.enabled ? '已停用' : (active ? '优先' : '启用');
     final bool on = p.enabled && active;
+    final BankLinkState? last = model.lastStateOf(p.id);
     return ListTile(
       key: ValueKey<String>('bank-set-${p.id}'),
       dense: true,
@@ -228,11 +136,20 @@ class AnswerBankSection extends StatelessWidget {
       leading: Icon(on ? Icons.check_circle : Icons.circle_outlined,
           size: 20, color: on ? colors.success : colors.textFaint),
       title: Text(p.name.isEmpty ? '未命名' : p.name),
-      subtitle: Text(
-          '${p.method} · $state · ${p.url}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.meta),
+      subtitle: Row(
+        children: <Widget>[
+          if (last != null) ...<Widget>[
+            _StatusDot(state: last, colors: colors, id: p.id),
+            const SizedBox(width: AppDimens.s4),
+          ],
+          Expanded(
+            child: Text('${p.method} · $state · ${p.url}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.meta),
+          ),
+        ],
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -249,12 +166,40 @@ class AnswerBankSection extends StatelessWidget {
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onChanged: (bool v) => model.setEnabled(p, v),
           ),
-          IconButton(
-            key: ValueKey<String>('bank-set-delete-${p.id}'),
-            tooltip: '删除',
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.delete_outline, size: 20),
-            onPressed: () => _confirmDelete(context, model, p),
+          // 上下移与删除收进溢出菜单：窄屏上四个按钮会把标题挤没。
+          PopupMenuButton<String>(
+            key: ValueKey<String>('bank-set-menu-${p.id}'),
+            tooltip: '更多',
+            onSelected: (String action) {
+              switch (action) {
+                case 'up':
+                  model.reorder(p.id, -1);
+                  break;
+                case 'down':
+                  model.reorder(p.id, 1);
+                  break;
+                case 'delete':
+                  _confirmDelete(context, model, p);
+                  break;
+              }
+            },
+            itemBuilder: (BuildContext _) => <PopupMenuEntry<String>>[
+              PopupMenuItem<String>(
+                key: ValueKey<String>('bank-set-up-${p.id}'),
+                value: 'up',
+                child: const Text('上移（先查）'),
+              ),
+              PopupMenuItem<String>(
+                key: ValueKey<String>('bank-set-down-${p.id}'),
+                value: 'down',
+                child: const Text('下移（后查）'),
+              ),
+              PopupMenuItem<String>(
+                key: ValueKey<String>('bank-set-delete-${p.id}'),
+                value: 'delete',
+                child: const Text('删除'),
+              ),
+            ],
           ),
         ],
       ),
@@ -281,5 +226,63 @@ class AnswerBankSection extends StatelessWidget {
       ),
     );
     if (yes == true) await model.remove(p.id);
+  }
+}
+
+/// 最近一次查题的每库状态点：纯内存，重启后不显示。
+class _StatusDot extends StatelessWidget {
+  const _StatusDot(
+      {required this.state, required this.colors, required this.id});
+
+  final BankLinkState state;
+  final AppColors colors;
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color color, String label) = switch (state) {
+      BankLinkState.hit => (colors.success, '命中'),
+      BankLinkState.empty => (colors.textFaint, '未收录'),
+      BankLinkState.timeout => (colors.priorityMedium, '超时'),
+      BankLinkState.error => (colors.overdue, '报错'),
+      BankLinkState.skipped => (colors.divider, '未查'),
+    };
+    return Tooltip(
+      message: '上次：$label',
+      child: Container(
+        key: ValueKey<String>('bank-set-status-$id'),
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+    );
+  }
+}
+
+/// 查询顺序预览：优先的那份在前，其余按 order；一份都没启用就说清楚。
+class _ChainPreview extends StatelessWidget {
+  const _ChainPreview({required this.model});
+
+  final AnswerBankModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    final List<AnswerBankProfile> chain = model.queryables;
+    final String names = chain.isEmpty
+        ? '没有启用的题库'
+        : chain
+            .map((AnswerBankProfile p) =>
+                p.name.trim().isEmpty ? '未命名' : p.name.trim())
+            .join(' → ');
+    return Padding(
+      padding: const EdgeInsets.only(top: AppDimens.s8),
+      child: Text(
+        '查题顺序：$names。前 3 个并行查、命中即停；只想用一份就把其余关掉。'
+        '题库按题现查、不缓存答案；令牌只存系统凭据库。',
+        key: const ValueKey<String>('bank-set-hint'),
+        style: AppTypography.meta.copyWith(color: colors.textFaint, height: 1.4),
+      ),
+    );
   }
 }

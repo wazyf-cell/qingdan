@@ -12,6 +12,7 @@ import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
+import 'ai_model_probe_sheet.dart';
 import 'ai_profile_editor.dart';
 import 'answer_profiles_model.dart';
 
@@ -84,6 +85,12 @@ class AiAnswerSection extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           IconButton(
+            key: ValueKey<String>('ai-set-probe-${p.id}'),
+            tooltip: '测试模型',
+            icon: const Icon(Icons.network_check, size: 20),
+            onPressed: () => _openProbe(context, model, p),
+          ),
+          IconButton(
             key: ValueKey<String>('ai-set-active-${p.id}'),
             tooltip: '设为生效',
             icon: Icon(active ? Icons.check : Icons.check_box_outlined,
@@ -99,6 +106,16 @@ class AiAnswerSection extends StatelessWidget {
         ],
       ),
       onTap: () => showAiProfileEditor(context, profile: p),
+    );
+  }
+
+  Future<void> _openProbe(
+      BuildContext context, AnswerProfilesModel model, AiProfile p) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext _) =>
+          AiModelProbeSheet(profile: p, profiles: model),
     );
   }
 

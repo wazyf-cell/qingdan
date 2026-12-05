@@ -4,22 +4,23 @@
 /// 也让「聊天」与「列举模型」两条路径各自演进、互不牵连。
 library;
 
+import 'ai_base_url.dart';
 import 'ai_chat_protocol.dart';
 import 'answer_models.dart';
 
 /// 构造模型列表 GET 请求（三种协议地址与鉴权各不相同）。
 AiHttpRequest buildModelsRequest(AiProfile profile, String apiKey) {
-  final String base = profile.resolvedBaseUrl;
+  final Uri url = Uri.parse(modelsUrlFor(profile.protocol, profile.baseUrl));
   return switch (profile.protocol) {
     AiProtocol.openai => AiHttpRequest(
         method: 'GET',
-        url: Uri.parse('$base/models'),
+        url: url,
         headers: <String, String>{'Authorization': 'Bearer $apiKey'},
         body: const <String, Object?>{},
       ),
     AiProtocol.anthropic => AiHttpRequest(
         method: 'GET',
-        url: Uri.parse('$base/v1/models'),
+        url: url,
         headers: <String, String>{
           'x-api-key': apiKey,
           'anthropic-version': '2023-06-01',
@@ -28,7 +29,7 @@ AiHttpRequest buildModelsRequest(AiProfile profile, String apiKey) {
       ),
     AiProtocol.gemini => AiHttpRequest(
         method: 'GET',
-        url: Uri.parse('$base/v1beta/models'),
+        url: url,
         headers: <String, String>{'x-goog-api-key': apiKey},
         body: const <String, Object?>{},
       ),

@@ -15,7 +15,13 @@ import 'answer_profiles_model.dart';
 
 /// 构造并加载配置，返回可直接 spread 进 MultiProvider 的 Provider 列表。
 /// 读取失败只打一行日志、按空配置继续，不阻塞启动。
-Future<List<SingleChildWidget>> buildAnswerProviders() async {
+///
+/// [onProfiles] 在 `load()` 之后回调一次：截屏搜题的通道要在启动时就拿到
+/// 同一个配置实例（用户点悬浮球时应用多半已在后台，设置页早没了），
+/// 又不能为此把 Provider 列表改成自定义结构。
+Future<List<SingleChildWidget>> buildAnswerProviders({
+  void Function(AnswerProfilesModel profiles)? onProfiles,
+}) async {
   final AnswerProfilesModel model =
       AnswerProfilesModel(secure: SecureStorageStore());
   final AnswerBankModel banks =
@@ -30,6 +36,7 @@ Future<List<SingleChildWidget>> buildAnswerProviders() async {
   } catch (e) {
     debugPrint('题库配置读取失败，用空配置：$e');
   }
+  onProfiles?.call(model);
   return <SingleChildWidget>[
     ChangeNotifierProvider<AnswerProfilesModel>.value(value: model),
     ChangeNotifierProvider<AnswerBankModel>.value(value: banks),

@@ -6,31 +6,49 @@ library;
 import 'package:flutter/material.dart';
 
 /// 返回用户粘贴的原文；取消返回 null。
-Future<String?> showBankImportDialog(BuildContext context) async {
-  final TextEditingController raw = TextEditingController();
-  final String? text = await showDialog<String>(
-    context: context,
-    builder: (BuildContext ctx) => AlertDialog(
+Future<String?> showBankImportDialog(BuildContext context) =>
+    showDialog<String>(context: context, builder: (_) => const _ImportDialog());
+
+/// 控制器归自己管：关窗动画还没走完就 dispose 会让 TextField 撞已释放的
+/// 控制器（widget 测试实测报 "build scope unexpectedly does not contain
+/// that widget"），所以放进 State 里按生命周期释放。
+class _ImportDialog extends StatefulWidget {
+  const _ImportDialog();
+
+  @override
+  State<_ImportDialog> createState() => _ImportDialogState();
+}
+
+class _ImportDialogState extends State<_ImportDialog> {
+  final TextEditingController _raw = TextEditingController();
+
+  @override
+  void dispose() {
+    _raw.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
       title: const Text('粘贴 answererWrapper JSON'),
       content: TextField(
         key: const ValueKey<String>('bank-import-text'),
-        controller: raw,
+        controller: _raw,
         maxLines: 10,
         decoration: const InputDecoration(
             hintText: '{"name":"…","url":"…","method":"post",…}'),
       ),
       actions: <Widget>[
         TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(context).pop(),
             child: const Text('取消')),
         TextButton(
           key: const ValueKey<String>('bank-import-confirm'),
-          onPressed: () => Navigator.of(ctx).pop(raw.text),
+          onPressed: () => Navigator.of(context).pop(_raw.text),
           child: const Text('导入'),
         ),
       ],
-    ),
-  );
-  raw.dispose();
-  return text;
+    );
+  }
 }

@@ -113,4 +113,27 @@ void main() {
             entryUrl: 'https://mooc1-api.chaoxing.com/x'),
         isNull);
   });
+
+  // ---- M7.5 Q9：把已解析出的真实题目页地址带出来 --------------------------
+  //
+  // 这个地址解析正文时本来就在手上，早先用完即丢，详情页只能再猜一次。
+  // 下面两条钉住「传了就带出来、没传仍是 null」——旧调用点不传时行为不变。
+
+  test('parse 透传 workUrl：解析成功时原样带出', () {
+    const String url =
+        'https://mooc1-api.chaoxing.com/mooc-ans/work/phone/doHomeWork?workId=2';
+    final ChaoxingWorkDetail? d =
+        ChaoxingWorkPage.parse(workPage(<String>['1. 简答题']), workUrl: url);
+    expect(d, isNotNull);
+    expect(d!.workUrl, url);
+  });
+
+  test('parse 不传 workUrl 时仍是 null，isEmpty 语义不变', () {
+    final ChaoxingWorkDetail? d =
+        ChaoxingWorkPage.parse(workPage(<String>['1. 简答题']));
+    expect(d, isNotNull);
+    expect(d!.workUrl, isNull);
+    expect(d.isEmpty, isFalse);
+    expect(const ChaoxingWorkDetail(<ChaoxingQuestion>[]).isEmpty, isTrue);
+  });
 }

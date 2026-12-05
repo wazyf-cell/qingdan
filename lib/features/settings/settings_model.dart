@@ -27,6 +27,10 @@ class SettingsModel extends ChangeNotifier {
   static const int kTrashPurgeDaysDefault = 30;
   static const List<int> kTrashPurgeDaysChoices = <int>[0, 7, 30, 90];
 
+  /// 学习通作业详情页是否显示「答题」入口（v1.0.19，待做清单第 7 条）。
+  /// 默认开：关掉只是把入口藏起来，答题链路本身不变。
+  static const String kShowAnswerEntryKey = 'chaoxing.showAnswerEntry';
+
   /// 「设置」不当选项：它是从别处点进去的去处，不是开屏要看的东西。
   static const List<ShellTab> kDefaultTabChoices = <ShellTab>[
     ShellTab.tasks,
@@ -45,6 +49,9 @@ class SettingsModel extends ChangeNotifier {
   /// 回收站在「应用打开时检查」里超过该天数即物理清空（M6-A4）；0 = 永不。
   int trashPurgeDays = kTrashPurgeDaysDefault;
 
+  /// 作业详情页的「答题」入口是否显示（默认开）。
+  bool showAnswerEntry = true;
+
   Future<void> load() async {
     final SharedPreferences p = await _instance();
     final String? raw = p.getString(kDefaultTabKey);
@@ -58,6 +65,7 @@ class SettingsModel extends ChangeNotifier {
         (days != null && kTrashPurgeDaysChoices.contains(days))
             ? days
             : kTrashPurgeDaysDefault;
+    showAnswerEntry = p.getBool(kShowAnswerEntryKey) ?? true;
     notifyListeners();
   }
 
@@ -92,6 +100,14 @@ class SettingsModel extends ChangeNotifier {
     trashPurgeDays = value;
     notifyListeners();
     await (await _instance()).setInt(kTrashPurgeDaysKey, value);
+  }
+
+  /// 显隐作业详情页的「答题」入口（默认开）。只影响入口，不影响答题能力。
+  Future<void> setShowAnswerEntry(bool value) async {
+    if (showAnswerEntry == value) return;
+    showAnswerEntry = value;
+    notifyListeners();
+    await (await _instance()).setBool(kShowAnswerEntryKey, value);
   }
 
   Future<SharedPreferences> _instance() async =>

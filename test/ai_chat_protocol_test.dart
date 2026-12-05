@@ -185,6 +185,49 @@ void main() {
     expect(r.url.toString(), 'https://proxy.local/v1/chat/completions');
   });
 
+  test('空 Key 不发 Authorization，有 Key 照旧带 Bearer', () {
+    AiHttpRequest build(String key) => buildChatRequest(AiChatRequest(
+          profile: const AiProfile(
+            id: 'l',
+            name: '本地网关',
+            protocol: AiProtocol.openai,
+            model: 'm',
+            baseUrl: 'http://127.0.0.1:3425/v1',
+          ),
+          system: 's',
+          userText: 'u',
+          apiKey: key,
+        ));
+    expect(build('').headers.containsKey('Authorization'), isFalse);
+    expect(build('  ').headers.containsKey('Authorization'), isFalse);
+    expect(build('k9').headers['Authorization'], 'Bearer k9');
+  });
+
+  test('本机/局域网基址允许空 Key，公网地址不行', () {
+    AiProfile withBase(String base) => AiProfile(
+        id: 'x', name: 'x', protocol: AiProtocol.openai, model: 'm',
+        baseUrl: base);
+    for (final String base in <String>[
+      'http://127.0.0.1:3425/v1',
+      'http://localhost:8080/v1',
+      'http://10.0.0.8:3000/v1',
+      'http://192.168.1.9/v1',
+      'http://172.20.1.2/v1',
+      'http://[::1]:8080/v1',
+    ]) {
+      expect(withBase(base).allowsEmptyKey, isTrue, reason: base);
+    }
+    for (final String base in <String>[
+      'https://api.openai.com/v1',
+      'https://api.deepseek.com/v1',
+      'http://8.8.8.8/v1',
+      'http://172.32.0.1/v1',
+      '',
+    ]) {
+      expect(withBase(base).allowsEmptyKey, isFalse, reason: base);
+    }
+  });
+
   test('请求体可 jsonEncode（不抛）', () {
     for (final AiProfile p in <AiProfile>[_openai, _anthropic, _gemini]) {
       final AiHttpRequest r = buildChatRequest(AiChatRequest(

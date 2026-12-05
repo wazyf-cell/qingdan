@@ -22,6 +22,7 @@ import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
+import 'answer_paper_meta.dart';
 import 'chaoxing_model.dart';
 
 /// WebView 构造器：测试环境没有 `flutter_inappwebview` 的平台实现（一 build
@@ -36,11 +37,27 @@ class ChaoxingDetailView extends StatefulWidget {
     required this.task,
     required this.webView,
     required this.onSessionLost,
+    this.onUrl,
+    this.onWorkUrl,
+    this.showAnswerEntry = true,
   });
 
   final ChaoxingTask task;
   final ChaoxingWebViewBuilder webView;
   final ValueChanged<bool> onSessionLost;
+
+  /// 设置里的「显示答题入口」：关掉后正文里不能再提「答题」那颗按钮。
+  final bool showAnswerEntry;
+
+  /// 每次网页加载完成回报当前地址：详情页把它交给答题页，让「答题」
+  /// 答的就是用户正在看的那一页（通常是整张卷子）。
+  final ValueChanged<String>? onUrl;
+
+  /// 抽正文时顺带回报「真实题目页」地址（`/work/phone/doHomeWork…`）。
+  ///
+  /// 这个地址解析正文时本来就在手上，之前用完即丢，答题入口只好再猜一次；
+  /// 现在交出去，点「答题」直接落这一页，不再经确认壳页的 `jump()` 兜圈。
+  final ValueChanged<String>? onWorkUrl;
 
   @override
   State<ChaoxingDetailView> createState() => _ChaoxingDetailViewState();
@@ -86,6 +103,8 @@ class _ChaoxingDetailViewState extends State<ChaoxingDetailView> {
       _fellBack = detail == null;
       _fallbackNote = note;
     });
+    final String? workUrl = detail?.workUrl;
+    if (workUrl != null) widget.onWorkUrl?.call(workUrl);
   }
 
   @override
@@ -109,15 +128,35 @@ class _ChaoxingDetailViewState extends State<ChaoxingDetailView> {
     final ChaoxingTask t = widget.task;
     final List<Widget> blocks = <Widget>[
       _meta(context, t),
+      // M7.5 Q8：原生解析一次只出 1 题（手机版题目页一页一题），这里补一句
+      // 上一轮观测到的真实题数，免得用户以为整份作业只有一道。
+      PaperMetaLine(taskId: t.id, showAnswerEntry: widget.showAnswerEntry),
       for (final ChaoxingQuestion q in detail.questions) _question(context, q),
       Padding(
         padding: const EdgeInsets.fromLTRB(
             AppDimens.s16, 0, AppDimens.s16, AppDimens.s24),
-        child: TextButton.icon(
-          key: const ValueKey<String>('detail-open-web'),
-          onPressed: () => setState(() => _fellBack = true),
-          icon: const Icon(Icons.open_in_new, size: 18),
-          label: const Text('在网页中作答 / 看原图'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            // M7.5 Q10：按钮名字一个字不改，只在上方补一行定位说明——
+            // 它是「手动备用通道」，答题本身走顶栏那颗按钮。
+            // 入口关掉时前半句删掉：那颗按钮此刻不在屏幕上，不能让人去找。
+            Text(
+              widget.showAnswerEntry
+                  ? '答题按右上角「答题」就行；想自己翻原网页、看题目原图时，用下面的按钮。'
+                  : '想自己翻原网页、看题目原图时，用下面的按钮。',
+              key: const ValueKey<String>('detail-open-web-hint'),
+              style: AppTypography.meta
+                  .copyWith(color: AppColors.of(context).textFaint),
+            ),
+            const SizedBox(height: AppDimens.s4),
+            TextButton.icon(
+              key: const ValueKey<String>('detail-open-web'),
+              onPressed: () => setState(() => _fellBack = true),
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: const Text('在网页中作答 / 看原图'),
+            ),
+          ],
         ),
       ),
     ];
@@ -239,6 +278,7 @@ class _ChaoxingDetailViewState extends State<ChaoxingDetailView> {
           ),
         Expanded(
             child: widget.webView(context, url, (Uri? uri) {
+          if (uri != null) widget.onUrl?.call(uri.toString());
           final String text = uri.toString().toLowerCase();
           widget.onSessionLost(
               text.contains('passport') || text.contains('/login'));

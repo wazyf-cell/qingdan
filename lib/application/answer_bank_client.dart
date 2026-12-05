@@ -51,16 +51,26 @@ class AnswerBankClient {
 
   /// 查一道题。网络/状态码/结构错误都收成 [BankSearchResult.error]，
   /// 由调用方决定「降级到 AI」还是「记失败」。
+  ///
+  /// [timeout] 默认 6 秒：题库链会一次挂好几个源，等满 20 秒会把整卷拖死。
   Future<BankSearchResult> search(
-      AnswerBankProfile p, String token, QuestionSnapshot q) async {
-    final String raw = p.url.trim();
+      AnswerBankProfile p, String token, QuestionSnapshot q,
+      {Duration timeout = const Duration(seconds: 6)}) async {
+    final bool isGet = p.method.toUpperCase() == 'GET';
+    // GET 不带请求体，题干只能落在 URL 占位符里。
+    final String raw = isGet ? renderBankUrl(p, q, token: token) : p.url.trim();
     if (raw.isEmpty) return const BankSearchResult(error: '题库地址为空');
     final Uri? uri = Uri.tryParse(raw);
     if (uri == null || !uri.hasScheme) {
       return const BankSearchResult(error: '题库地址不是合法 URL');
     }
+    final bool form = p.contentType == 'form';
     final Map<String, String> headers = <String, String>{
-      'Content-Type': 'application/json',
+      // 题库强制要求的额外头（万能的 `plat`、题库海的 `v`）先铺底，
+      // 下面两行再按本应用自己的约定覆盖，避免用户把 Content-Type 写错。
+      ...p.extraHeaders,
+      'Content-Type':
+          form ? 'application/x-www-form-urlencoded' : 'application/json',
     };
     final String headerName = p.authHeader.trim();
     if (headerName.isNotEmpty && token.trim().isNotEmpty) {
@@ -69,13 +79,14 @@ class AnswerBankClient {
     }
     final AiHttpRequest request = AiHttpRequest(
       url: uri,
-      method: p.method.toUpperCase() == 'GET' ? 'GET' : 'POST',
+      method: isGet ? 'GET' : 'POST',
       headers: headers,
-      body: renderBankBody(p, q, token: token),
+      body: (isGet || form) ? const <String, Object?>{} : renderBankBody(p, q, token: token),
+      // 表单型题库走 [renderBankFormBody]：原样发 `question=...`，不再 JSON 编码。
+      formBody: isGet || !form ? null : renderBankFormBody(p, q, token: token),
     );
     try {
-      final AiHttpReply reply =
-          await _transport.send(request, timeout: const Duration(seconds: 20));
+      final AiHttpReply reply = await _transport.send(request, timeout: timeout);
       if (reply.statusCode < 200 || reply.statusCode >= 300) {
         return BankSearchResult(error: '题库返回 ${reply.statusCode}');
       }
@@ -85,7 +96,8 @@ class AnswerBankClient {
       final String why = bankErrorText(json, p);
       return BankSearchResult(notice: why.isEmpty ? null : why);
     } on TimeoutException {
-      return const BankSearchResult(error: '题库超时（20 秒没响应）');
+      final int sec = timeout.inSeconds;
+      return BankSearchResult(error: '题库超时（$sec 秒没响应）');
     } on SocketException {
       return const BankSearchResult(error: '连不上题库（域名、端口或网络不通）');
     } on FormatException {

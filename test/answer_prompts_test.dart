@@ -4,13 +4,15 @@ import 'package:qingdan/domain/answer_models.dart';
 import 'package:qingdan/domain/answer_prompts.dart';
 
 QuestionSnapshot _q(AnswerQuestionType type,
-        {List<AnswerOption> options = const <AnswerOption>[]}) =>
+        {List<AnswerOption> options = const <AnswerOption>[],
+        bool subjective = false}) =>
     QuestionSnapshot(
       index: 1,
       qid: '100',
       type: type,
       stem: '题干',
       options: options,
+      subjective: subjective,
     );
 
 void main() {
@@ -36,6 +38,39 @@ void main() {
         _q(AnswerQuestionType.single, options: abcd),
         '{"answer":"上海","confidence":0.8}');
     expect(a.letters, <String>['B']);
+  });
+
+  // 页面的显示字母是渲染产物，`orichoice` 才是真字母（真机 bug #2 的成因）。
+  // 模型照着显示顺序回 "A"、文本却明确指着另一个选项时，文本是它真正在指的东西。
+  test('字母与文本冲突时按文本纠正（含 "A. 文本" 写法）', () {
+    // 页面把「上海」挂在 A 上，模型却把「上海」写成 B。
+    const List<AnswerOption> shuffled = <AnswerOption>[
+      AnswerOption(letter: 'A', text: '上海'),
+      AnswerOption(letter: 'B', text: '北京'),
+    ];
+    final QuestionAnswer a = parseAnswer(
+        _q(AnswerQuestionType.single, options: shuffled),
+        '{"answer":"B. 上海","confidence":0.8}');
+    expect(a.letters, <String>['A']);
+
+    // 文本对不上任何选项时，字母仍然算数（不回退成失败）。
+    final QuestionAnswer b = parseAnswer(
+        _q(AnswerQuestionType.single, options: shuffled),
+        '{"answer":"B. 南京","confidence":0.8}');
+    expect(b.letters, <String>['B']);
+  });
+
+  test('多选的对象数组：按文本判，不按抄错的字母', () {
+    const List<AnswerOption> shuffled = <AnswerOption>[
+      AnswerOption(letter: 'A', text: '上海'),
+      AnswerOption(letter: 'B', text: '北京'),
+      AnswerOption(letter: 'C', text: '广州'),
+    ];
+    final QuestionAnswer a = parseAnswer(
+        _q(AnswerQuestionType.multiple, options: shuffled),
+        '{"answer":[{"letter":"C","text":"北京"},{"letter":"A","text":"广州"}],'
+        '"confidence":0.8}');
+    expect(a.letters, <String>['B', 'C']);
   });
 
   test('多选：数组与逗号串都拆开', () {
@@ -141,8 +176,19 @@ void main() {
     );
   });
 
-  test('提示词包含题型、题干与选项字母', () {
-    final String p = buildAnswerPrompt(_q(AnswerQuestionType.single, options: abcd));
+  test('主观题与填空要两套说法：简答要成段正文，填空要按空序', () {
+    final String essay =
+        buildAnswerPrompt(_q(AnswerQuestionType.blank, subjective: true));
+    expect(essay, contains('主观题'));
+    expect(essay, contains('一段完整'));
+    expect(essay, isNot(contains('按空序返回填空题答案')));
+
+    final String blank = buildAnswerPrompt(_q(AnswerQuestionType.blank));
+    expect(blank, contains('按空序返回填空题答案'));
+    expect(blank, isNot(contains('主观题')));
+  });
+
+  test('提示词包含题型、题干与选项字母', () {    final String p = buildAnswerPrompt(_q(AnswerQuestionType.single, options: abcd));
     expect(p, contains('单选题'));
     expect(p, contains('题干'));
     expect(p, contains('A. 北京'));

@@ -11,7 +11,7 @@ import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
-import '../chaoxing/chaoxing_answer_page.dart';
+import '../chaoxing/chaoxing_answer_entry.dart';
 
 class AnswerDebugSection extends StatefulWidget {
   const AnswerDebugSection({super.key, this.showTitle = true});

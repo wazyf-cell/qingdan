@@ -8,17 +8,50 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:qingdan/domain/answer_models.dart';
 import 'chaoxing_answer_controller.dart';
+import 'chaoxing_answer_page_log.dart';
+
+/// 从当前 WebView 抓 HTML 并导出诊断包，返回目录路径。
+///
+/// 页面只负责提示结果；抓取与落盘放这里，页面不必碰 HTML 与文件。
+Future<String> exportAnswerFromWebView(
+    InAppWebViewController? web, AnswerRunResult result,
+    {AnswerPageLog? pages}) async {
+  final Object? html = await web
+      ?.evaluateJavascript(source: 'document.documentElement.outerHTML');
+  return exportAnswerDiagnostic(
+      html: html?.toString() ?? '', result: result, pages: pages);
+}
+
+/// 导出诊断包，返回一句给人看的提示（成功给路径，失败给原因）。
+///
+/// 把 try/catch 收在这里，答题页只剩一行调用。
+Future<String> exportAnswerToast(
+    InAppWebViewController? web, AnswerRunResult result,
+    {AnswerPageLog? pages}) async {
+  try {
+    final String path =
+        await exportAnswerFromWebView(web, result, pages: pages);
+    return '诊断包已保存：$path';
+  } catch (e) {
+    return '导出失败：$e';
+  }
+}
 
 /// 写诊断包，返回目录路径。
 Future<String> exportAnswerDiagnostic({
   required String html,
   required AnswerRunResult result,
+  AnswerPageLog? pages,
 }) async {
-  final Directory base = await getApplicationSupportDirectory();
+  // 优先写外部存储（Android 上可由 `adb pull` 直接取，便于排查页面结构）；
+  // 拿不到再退回应用私有目录。
+  final Directory base =
+      await getExternalStorageDirectory() ?? await getApplicationSupportDirectory();
   final String stamp = DateTime.now()
       .toIso8601String()
       .replaceAll(':', '-')
@@ -37,6 +70,8 @@ Future<String> exportAnswerDiagnostic({
         'succeeded': result.summary.succeeded,
         'pending': result.summary.pending,
         'failed': result.summary.failed,
+        'stopped': result.stopped,
+        'singleMode': result.singleMode,
         'inputTokens': result.summary.inputTokens,
         'outputTokens': result.summary.outputTokens,
         'elapsedMs': result.summary.elapsed.inMilliseconds,
@@ -69,6 +104,8 @@ Future<String> exportAnswerDiagnostic({
       'fillErrors': result.fillErrors,
     },
   ));
+  // 本次会话看过的每一页（每种题型一页），排查选择器时一次性拿全。
+  if (pages != null) await pages.writeTo(dir);
   return dir.path;
 }
 

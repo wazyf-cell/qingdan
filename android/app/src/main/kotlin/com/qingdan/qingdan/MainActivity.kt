@@ -11,6 +11,22 @@ class MainActivity : FlutterActivity() {
         FileIntents.register(this, engine)
         AppNav.register(engine)
         com.qingdan.qingdan.widgets.WidgetsChannel.register(engine, this)
+        com.qingdan.qingdan.screenqa.ScreenQaChannel.register(this, engine)
+    }
+
+    /**
+     * 有的 ROM 从「显示在其他应用上层」设置页返回时不发 onActivityResult，
+     * 只有 onResume；截屏通道据此继续下一步授权。
+     */
+    override fun onResume() {
+        super.onResume()
+        com.qingdan.qingdan.screenqa.ScreenQaChannel.onResume(this)
+    }
+
+    /** Activity 销毁时断开截屏通道对它的引用（悬浮服务可能在后台继续跑）。 */
+    override fun onDestroy() {
+        com.qingdan.qingdan.screenqa.ScreenQaChannel.detach(this)
+        super.onDestroy()
     }
 
     /** 冷启动：快捷方式带来的 intent 只能在这里取。 */
@@ -26,8 +42,16 @@ class MainActivity : FlutterActivity() {
         AppNav.handle(intent)
     }
 
-    /** SAF「另存为」的结果回传（`FileIntents` 是唯一用请求码的入口）。 */
+    /**
+     * 系统对话框的结果回传：SAF「另存为」与截屏搜题的两个授权
+     * （悬浮窗权限、截屏授权）各认各的请求码，互不吞掉。
+     */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (com.qingdan.qingdan.screenqa.ScreenQaChannel
+                .handleActivityResult(requestCode, resultCode, data)
+        ) {
+            return
+        }
         if (!FileIntents.handleActivityResult(requestCode, resultCode, data)) {
             super.onActivityResult(requestCode, resultCode, data)
         }

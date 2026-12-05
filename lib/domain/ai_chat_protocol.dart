@@ -6,6 +6,7 @@
 /// Gemini 要 `{mime_type, data}`。
 library;
 
+import 'ai_base_url.dart';
 import 'answer_models.dart';
 
 /// 一次发往模型的请求（已归一，与协议无关）。
@@ -17,6 +18,7 @@ class AiChatRequest {
     this.imageDataUrls = const <String>[],
     this.jsonMode = false,
     this.apiKey = '',
+    this.maxTokens,
   });
 
   final AiProfile profile;
@@ -29,6 +31,10 @@ class AiChatRequest {
 
   /// 由调用方从系统凭据库取出后传入，**不落日志**。
   final String apiKey;
+
+  /// 输出上限。null = 各协议默认（OpenAI 不传，Anthropic 1024）。
+  /// 模型探测用 1，只验证链路，不关心内容。
+  final int? maxTokens;
 }
 
 /// 构造好的 HTTP 请求。
@@ -37,12 +43,17 @@ class AiHttpRequest {
     required this.url,
     required this.headers,
     required this.body,
+    this.formBody,
     this.method = 'POST',
   });
 
   final Uri url;
   final Map<String, String> headers;
   final Map<String, Object?> body;
+
+  /// 表单型请求体（`application/x-www-form-urlencoded`）。非空时原样发出，
+  /// 不再 JSON 编码——ICodeF 这类老题库只认 `question=...`。
+  final String? formBody;
   final String method;
 }
 
@@ -110,12 +121,18 @@ AiHttpRequest _openAi(AiChatRequest req) {
   if (req.jsonMode) {
     body['response_format'] = <String, Object?>{'type': 'json_object'};
   }
+  if (req.maxTokens != null) body['max_tokens'] = req.maxTokens;
+  final Map<String, String> headers = <String, String>{
+    'Content-Type': 'application/json',
+  };
+  // 空 Key 就不发 Authorization：本机/局域网网关不校验鉴权，
+  // 一个只有 `Bearer ` 的头反而会被某些实现判成非法凭据。
+  if (req.apiKey.trim().isNotEmpty) {
+    headers['Authorization'] = 'Bearer ${req.apiKey}';
+  }
   return AiHttpRequest(
-    url: Uri.parse('${p.resolvedBaseUrl}/chat/completions'),
-    headers: <String, String>{
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ${req.apiKey}',
-    },
+    url: Uri.parse(requestUrlFor(p.protocol, p.baseUrl, p.model)),
+    headers: headers,
     body: body,
   );
 }
@@ -145,7 +162,7 @@ AiHttpRequest _anthropic(AiChatRequest req) {
     for (final String url in req.imageDataUrls) _anthropicImage(url),
   ];
   return AiHttpRequest(
-    url: Uri.parse('${p.resolvedBaseUrl}/v1/messages'),
+    url: Uri.parse(requestUrlFor(p.protocol, p.baseUrl, p.model)),
     headers: <String, String>{
       'Content-Type': 'application/json',
       'x-api-key': req.apiKey,
@@ -153,7 +170,7 @@ AiHttpRequest _anthropic(AiChatRequest req) {
     },
     body: <String, Object?>{
       'model': p.model,
-      'max_tokens': 1024,
+      'max_tokens': req.maxTokens ?? 1024,
       'temperature': p.temperature,
       'system': req.system,
       'messages': <Map<String, Object?>>[
@@ -187,8 +204,7 @@ AiHttpRequest _gemini(AiChatRequest req) {
       <String, Object?>{'inline_data': _splitDataUrl(url)},
   ];
   return AiHttpRequest(
-    url: Uri.parse(
-        '${p.resolvedBaseUrl}/v1beta/models/${p.model}:generateContent'),
+    url: Uri.parse(requestUrlFor(p.protocol, p.baseUrl, p.model)),
     headers: <String, String>{
       'Content-Type': 'application/json',
       'x-goog-api-key': req.apiKey,
@@ -200,6 +216,7 @@ AiHttpRequest _gemini(AiChatRequest req) {
       'generationConfig': <String, Object?>{
         'temperature': p.temperature,
         if (req.jsonMode) 'responseMimeType': 'application/json',
+        if (req.maxTokens != null) 'maxOutputTokens': req.maxTokens,
       },
     },
   );

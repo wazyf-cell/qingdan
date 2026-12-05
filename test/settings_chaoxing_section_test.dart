@@ -192,4 +192,25 @@ void main() {
     await pumpSection(tester);
     expect(find.text('0 项'), findsOneWidget);
   });
+
+  testWidgets('打开网页版学习通：在「重新登录」之上，点了走应用内容器（两端各一次）',
+      (WidgetTester tester) async {
+    for (final double w in <double>[411, 1280]) {
+      final ChaoxingHarness h = await pumpSection(tester, width: w);
+      final Finder webRow = key(kChaoxingSectionWebKey);
+      expect(webRow, findsOneWidget, reason: '宽度 $w 缺「打开网页版学习通」行');
+
+      // 是浏览动作，不是危险动作：排在重新登录之前。
+      double y(String k) => tester.getTopLeft(key(k)).dy;
+      expect(y(kChaoxingSectionWebKey), lessThan(y(kChaoxingSectionReloginKey)));
+
+      // 副文案要说清「不用再登一次」——这正是选应用内而不是系统浏览器的原因。
+      expect(find.textContaining('不再单独要密码'), findsOneWidget);
+
+      await h.tapIo(tester, webRow);
+      expect(h.webLaunches, 1, reason: '宽度 $w 点了没打开网页版');
+      // 网页版是浏览，不该顺手弹登录确认框。
+      expect(h.loginLaunches, 0);
+    }
+  });
 }

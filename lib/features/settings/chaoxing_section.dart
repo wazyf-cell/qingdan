@@ -10,6 +10,8 @@ import 'package:provider/provider.dart';
 
 import 'package:qingdan/features/chaoxing/chaoxing_actions.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
+import 'package:qingdan/features/chaoxing/chaoxing_web_page.dart';
+import 'package:qingdan/features/settings/settings_model.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
@@ -20,6 +22,8 @@ const String kChaoxingSectionStatusKey = 'cx-set-status';
 const String kChaoxingSectionReloginKey = 'cx-set-relogin';
 const String kChaoxingSectionLogoutKey = 'cx-set-logout';
 const String kChaoxingSectionHiddenKey = 'cx-set-hidden';
+const String kChaoxingSectionShowAnswerKey = 'cx-set-show-answer';
+const String kChaoxingSectionWebKey = 'cx-set-web';
 
 class ChaoxingSection extends StatelessWidget {
   const ChaoxingSection({super.key, this.showTitle = true});
@@ -30,6 +34,8 @@ class ChaoxingSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppColors colors = AppColors.of(context);
     final ChaoxingModel model = context.watch<ChaoxingModel>();
+    // 可空读取：纯 UI 测试或装配缺失时按默认「显示」渲染，不抛 ProviderNotFound。
+    final SettingsModel? settings = context.watch<SettingsModel?>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -39,8 +45,31 @@ class ChaoxingSection extends StatelessWidget {
                   AppTypography.panelTitle.copyWith(color: colors.textPrimary)),
           const SizedBox(height: AppDimens.s8),
         ],
+        // 开关放在状态卡之前：这一节里唯一「会改变你在别处看到什么」的设置，
+        // 埋在登录态卡片下面时主人翻不到（2026-12-02 反馈）。
+        SwitchListTile(
+          key: const ValueKey<String>(kChaoxingSectionShowAnswerKey),
+          contentPadding: const EdgeInsets.symmetric(horizontal: AppDimens.s4),
+          dense: true,
+          value: settings?.showAnswerEntry ?? true,
+          onChanged: settings == null
+              ? null
+              : (bool value) => settings.setShowAnswerEntry(value),
+          title: Text('显示答题入口',
+              style: AppTypography.body.copyWith(color: colors.textPrimary)),
+          subtitle: Text('关闭后作业详情页不再显示「答题」按钮；答题配置与题库不受影响',
+              style: AppTypography.meta),
+        ),
+        const SizedBox(height: AppDimens.s8),
         _statusCard(colors, model),
         const SizedBox(height: AppDimens.s8),
+        _action(
+          key: kChaoxingSectionWebKey,
+          icon: Icons.public,
+          title: '打开网页版学习通',
+          subtitle: '用应用内已登录的身份打开，不再单独要密码',
+          onTap: () => chaoxingWebLauncher(context),
+        ),
         _action(
           key: kChaoxingSectionReloginKey,
           icon: Icons.login_outlined,

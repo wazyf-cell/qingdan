@@ -39,7 +39,10 @@ class IoAiTransport implements AiTransport {
         .timeout(const Duration(seconds: 10));
     request.headers.forEach(req.headers.set);
     if (request.method != 'GET') {
-      final List<int> payload = utf8.encode(jsonEncode(request.body));
+      final Object rawBody = request.formBody ?? request.body;
+      final List<int> payload = rawBody is String
+          ? utf8.encode(rawBody)
+          : utf8.encode(jsonEncode(rawBody));
       // 显式声明长度：不设的话 dart:io 走 chunked，不少自建题库服务端
       // （只读 Content-Length 的简易实现）会收到空 body 而静默返回「没命中」。
       req.contentLength = payload.length;
@@ -115,14 +118,26 @@ class AiAnswerClient {
     Duration(seconds: 4),
   ];
 
+  /// 单次请求的上限：45 秒。
+  ///
+  /// 真机踩过：一道看图题卡住时，60 秒 × 4 次（含退避）要近 4 分钟，整卷被
+  /// 拖死。带图的长题确实会超过 45 秒，但**超时重试同一条请求没有意义**
+  /// ——同样的输入超时一次，多半还会超时。所以超时只再试一次，其余错误
+  /// 仍按 [kBackoff] 退避重试。
+  static const Duration kChatTimeout = Duration(seconds: 45);
+
+  /// 超时后的重试次数（不含第一次）。
+  static const int kTimeoutRetries = 1;
+
   /// 发一条文本请求，返回模型原文。429/5xx 重试，其余状态码直接失败。
   Future<AiAnswerResult> complete(AiChatRequest request) async {
     final AiHttpRequest http = buildChatRequest(request);
     Object? lastError;
+    int timeouts = 0;
     for (int attempt = 0; attempt <= kBackoff.length; attempt++) {
       try {
         final AiHttpReply reply =
-            await _transport.send(http, timeout: const Duration(seconds: 60));
+            await _transport.send(http, timeout: kChatTimeout);
         if (_retryable(reply.statusCode)) {
           lastError = AiAnswerException('服务返回 ${reply.statusCode}');
           if (attempt < kBackoff.length) {
@@ -150,11 +165,14 @@ class AiAnswerClient {
         }
         rethrow;
       } on TimeoutException {
-        lastError = const AiAnswerException('请求超时');
-        if (attempt < kBackoff.length) {
-          await _sleep(kBackoff[attempt]);
+        timeouts++;
+        lastError = AiAnswerException(
+            '请求超时（${kChatTimeout.inSeconds} 秒），已重试 $timeouts 次');
+        // 超时只补一次，且不退避：再等下去只会把整卷拖得更久。
+        if (timeouts <= kTimeoutRetries) {
           continue;
         }
+        break;
       } on SocketException {
         lastError = const AiAnswerException('网络不可达');
         if (attempt < kBackoff.length) {

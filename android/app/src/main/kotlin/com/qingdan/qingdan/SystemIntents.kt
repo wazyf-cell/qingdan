@@ -1,12 +1,17 @@
 package com.qingdan.qingdan
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -82,6 +87,12 @@ object SystemIntents {
                 reply.success(installApk(activity, call.argument<String>("path")))
                 return@setMethodCallHandler
             }
+            // 通知诊断（1.0.20）：插件层只回「有没有抛异常」，弹不出来时无从判断
+            // 卡在哪一层。这里把系统侧的四层状态一次读全，Dart 侧据此点名。
+            if (call.method == "notificationDiagnostics") {
+                reply.success(notificationDiagnostics(activity, call.argument<String>("channelId")))
+                return@setMethodCallHandler
+            }
             val opened: Boolean? = when (call.method) {
                 // 8.0 以下没有「本应用通知页」，按规格回落到应用详情页
                 "openNotificationSettings" -> start(activity, notificationIntent(activity) ?: detailsIntent(activity))
@@ -99,6 +110,70 @@ object SystemIntents {
             }
             if (opened == null) reply.notImplemented() else reply.success(opened)
         }
+    }
+
+    /**
+     * 通知能不能弹，系统侧的四层状态（1.0.20）。
+     *
+     * 为什么要原生读：`flutter_local_notifications` 的 `show()` 只在通道/参数非法时抛
+     * 异常，权限被拒、应用级被关、通道 importance=NONE 时它**静默成功**。真机上
+     * 就是这么「已发送」而通知栏空无一物。这四层各自可独立拦截，Dart 侧只有拿到
+     * 分层的值才能说清「卡在哪」。
+     *
+     * 返回值：
+     *  - `granted`        POST_NOTIFICATIONS 是否授予（API < 33 恒 true）
+     *  - `appImportance`  NotificationManager.getImportance()：0=NONE 即应用级被关
+     *  - `channelExists` / `channelImportance` 目标通道是否已建、其 importance
+     *  - `batteryWhitelisted` 是否已加入电池优化白名单（false 时厂商 ROM 可能拦）
+     *  - `activeCount` / `activeIds` 当前通知栏里本应用的通知（回执用）
+     */
+    private fun notificationDiagnostics(
+        activity: FlutterActivity,
+        channelId: String?,
+    ): Map<String, Any?> {
+        val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val appImportance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            nm.importance
+        } else {
+            if (NotificationManagerCompat.from(activity).areNotificationsEnabled()) 3 else 0
+        }
+        var channelExists = false
+        var channelImportance = -1
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !channelId.isNullOrEmpty()) {
+            val ch = nm.getNotificationChannel(channelId)
+            channelExists = ch != null
+            channelImportance = ch?.importance ?: -1
+        }
+        val batteryWhitelisted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            (activity.getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .isIgnoringBatteryOptimizations(activity.packageName)
+        } else {
+            true
+        }
+        val active = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                nm.activeNotifications
+            } catch (_: SecurityException) {
+                emptyArray<android.service.notification.StatusBarNotification>()
+            }
+        } else {
+            emptyArray<android.service.notification.StatusBarNotification>()
+        }
+        return mapOf(
+            "granted" to granted,
+            "appImportance" to appImportance,
+            "channelExists" to channelExists,
+            "channelImportance" to channelImportance,
+            "batteryWhitelisted" to batteryWhitelisted,
+            "activeCount" to active.size,
+            "activeIds" to active.map { it.id },
+        )
     }
 
     /** API 26 才有；返回 null 表示这台设备没有该页面，由调用方决定回落。 */

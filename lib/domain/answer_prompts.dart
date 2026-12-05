@@ -45,7 +45,14 @@ String buildAnswerPrompt(QuestionSnapshot q) {
     case AnswerQuestionType.multiple:
       b.writeln('请返回全部正确选项字母，answer 写成 ["A","C"] 这样的数组。');
     case AnswerQuestionType.blank:
-      b.writeln('请按空序返回填空题答案，answer 写成 ["第一空","第二空"] 这样的数组。');
+      if (q.subjective) {
+        // 简答 / 论述与填空共用「写进文本框」的通道，但要求完全不同：填空要按空序
+        // 给短词，简答要成段正文。让模型按填空题作答，它会只吐一个词。
+        b.writeln('这是主观题（简答 / 论述一类），answer 写成一段完整、可直接'
+            '粘贴的中文作答正文，不要写成数组、不要只给关键词、不要带题号。');
+      } else {
+        b.writeln('请按空序返回填空题答案，answer 写成 ["第一空","第二空"] 这样的数组。');
+      }
     case AnswerQuestionType.unknown:
       b.writeln('若为选择题请返回选项字母；若为填空题请返回按空序的答案数组。');
   }
@@ -150,17 +157,66 @@ List<String> _lettersOf(Object? ans, QuestionSnapshot q) {
     }
   } else if (ans is List) {
     for (final Object? e in ans) {
-      if (e != null) tokens.add(e.toString().trim());
+      if (e == null) continue;
+      // 模型偶尔回 `[{"letter":"C","text":"丙"}]`：字母与文本都留着，
+      // 交给 [_resolveToken] 按文本比对（两者冲突时文本赢）。
+      if (e is Map) {
+        final Object? letter = e['letter'] ?? e['answer'] ?? e['value'];
+        final Object? text = e['text'] ?? e['option'];
+        if (letter != null && text != null) {
+          tokens.add('$letter. $text');
+        } else if (letter != null || text != null) {
+          tokens.add((letter ?? text).toString().trim());
+        }
+        continue;
+      }
+      tokens.add(e.toString().trim());
     }
   }
   final List<String> out = <String>[];
   for (final String t in tokens) {
     if (t.isEmpty) continue;
-    final String mapped = _mapToken(t, q);
+    final String mapped = _resolveToken(t, q);
     if (mapped.isEmpty || out.contains(mapped)) continue;
     out.add(mapped);
   }
   return out;
+}
+
+/// 一个 token 落成页面字母。带文本的 token（`"A. 甲的描述"`）**按文本判**。
+///
+/// 模型的字母和文本有时对不上：题干选项在页面上被打乱过（`orichoice` 才是真字母，
+/// 显示出来的只是渲染产物），模型照着自己看到的顺序回 "A"，文本却明确指着另一个选项。
+/// 这时文本是它真正在指的东西，字母只是它抄错了一位——所以文本优先，
+/// 文本对不上任何选项时才退回按字母映射。题库返回的「A」同样走这条路。
+String _resolveToken(String token, QuestionSnapshot q) {
+  final RegExpMatch? m = RegExp(
+    r'^\s*([A-Za-z0-9]{1,3})\s*[.、．:：)）]+\s*(\S.*)$',
+  ).firstMatch(token);
+  if (m != null) {
+    final String text = m.group(2)!.trim();
+    final String byText = _letterByText(text, q);
+    if (byText.isNotEmpty) return byText;
+    return _mapToken(m.group(1)!, q);
+  }
+  return _mapToken(token, q);
+}
+
+/// 按选项文本找字母：先做整串比较；再试「一方包含另一方」，
+/// 但要求短的那侧至少两个字，免得「对」这种单字把判断题/短选项全带跑。
+String _letterByText(String text, QuestionSnapshot q) {
+  final String want = _normalize(text);
+  if (want.isEmpty) return '';
+  for (final AnswerOption o in q.options) {
+    if (_normalize(o.text) == want) return o.letter;
+  }
+  if (want.length < 2) return '';
+  for (final AnswerOption o in q.options) {
+    final String have = _normalize(o.text);
+    if (have.length < 2) continue;
+    if (have.contains(want) || want.contains(have)) return o.letter;
+  }
+  return '';
 }
 
 /// 把模型的 token 映射成页面用来提交的字母：

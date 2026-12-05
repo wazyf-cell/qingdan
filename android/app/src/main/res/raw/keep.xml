@@ -1,0 +1,19 @@
+<!-- 资源压缩白名单（v1.0.20）。
+
+为什么需要这个文件：通知小图标 `drawable/ic_stat_qingdan` **在代码里没有任何
+R 引用**——`flutter_local_notifications` 是用 `getResources().getIdentifier(
+"ic_stat_qingdan", "drawable", packageName)` 在运行时按名字查的。R8 的资源
+压缩器只认静态引用，于是把它判成「不可达」直接删掉。
+
+实测证据（`build/app/outputs/mapping/release/resources.txt:1272`）：
+
+    drawable:ic_stat_qingdan:2131165283 is not reachable.
+
+后果不是「图标空白」那么轻：插件的原生 `initialize()` 先调
+`isValidDrawableResource()`，查不到就 `result.error("invalid_icon", ...)`，
+于是 `initialize()` 抛 PlatformException，后面两个 `createNotificationChannel`
+一个都没执行——通知通道根本不存在，权限开着也弹不出来。
+
+`tools:keep` 是 AGP 资源压缩器的标准白名单语法，必须放在 `res/raw/` 下。 -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_qingdan" />

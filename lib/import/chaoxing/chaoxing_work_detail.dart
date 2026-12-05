@@ -55,9 +55,16 @@ class ChaoxingQuestion {
 
 /// 一份作业的正文。空列表 = 这一页没抽到题（已提交、已过时效、或页面改版）。
 class ChaoxingWorkDetail {
-  const ChaoxingWorkDetail(this.questions);
+  const ChaoxingWorkDetail(this.questions, {this.workUrl});
 
   final List<ChaoxingQuestion> questions;
+
+  /// 这份正文是从哪个地址抽出来的（真实题目页，通常 `/work/phone/doHomeWork`）。
+  ///
+  /// 客户端解析时**本来就已经拿到了**这个地址，早先用完即丢，详情页只能再猜一次。
+  /// 现在带出来，答题入口可以直接落到这一页，不必再经确认壳页的 `jump()` 兜一圈。
+  /// 旧调用点不传 = null，行为与之前一致。
+  final String? workUrl;
 
   bool get isEmpty => questions.isEmpty;
 }
@@ -95,7 +102,7 @@ class ChaoxingWorkPage {
 
   /// 抽不出题就返回 null（界面转真实网页兜底），**不返回一个空壳**：
   /// 「本页没有题」和「这一页我们读不懂」在界面上必须是同一句话——都不能假装成功。
-  static ChaoxingWorkDetail? parse(String html) {
+  static ChaoxingWorkDetail? parse(String html, {String? workUrl}) {
     final List<Match> stems = _kStem.allMatches(html).toList();
     if (stems.isEmpty) return null;
     final List<String> headers =
@@ -118,7 +125,7 @@ class ChaoxingWorkPage {
         imageCount: '<img'.allMatches(inner).length,
       ));
     }
-    return out.isEmpty ? null : ChaoxingWorkDetail(out);
+    return out.isEmpty ? null : ChaoxingWorkDetail(out, workUrl: workUrl);
   }
 
   /// 标题「1. 简答题」拆成 (1, 简答题)。服务端偶尔不带序号（真样本里

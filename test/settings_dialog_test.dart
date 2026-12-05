@@ -34,7 +34,8 @@ void main() {
     cx = h.cx;
   });
 
-  testWidgets('桌面对话框：左栏同样七项，尺寸与原来一致', (WidgetTester tester) async {
+  testWidgets('桌面对话框：左栏是扁平的二级节列表，尺寸与原来一致',
+      (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -68,10 +69,10 @@ void main() {
         .descendant(of: find.byType(Dialog), matching: find.byType(Row))
         .first);
     expect(dialog, const Size(640, 440), reason: '既有范式，不该被顺手改掉');
-    for (final String nav in titles) {
+    for (final String nav in sectionTitles) {
       expect(find.text(nav), findsWidgets, reason: '对话框左栏缺 $nav');
     }
-    await tester.tap(find.text('数据与同步').first);
+    await tester.tap(find.text('同步与回收站').first);
     await tester.pumpAndSettle();
     // 同 openRow：同步节要真异步读一次配置才出控件。
     await io(tester, () => Future<void>.delayed(const Duration(milliseconds: 150)));

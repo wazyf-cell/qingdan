@@ -85,6 +85,15 @@ android {
             }
         }
     }
+
+    packaging {
+        jniLibs {
+            // 原生库默认以 STORED（不压缩）方式进 APK：arm64 包 24.5MB 里有 22MB
+            // 是 .so，下载体积几乎等于解压后体积。改成压缩打包后，安装器会把
+            // 它们解压到应用私有目录，运行时行为与功能不变，只是首次安装慢一点。
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {

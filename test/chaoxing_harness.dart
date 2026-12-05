@@ -13,6 +13,7 @@ import 'package:qingdan/features/chaoxing/chaoxing_login.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_pane.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_prefs.dart';
+import 'package:qingdan/features/chaoxing/chaoxing_web_page.dart';
 import 'package:qingdan/import/chaoxing/chaoxing_client.dart';
 import 'package:qingdan/import/chaoxing/chaoxing_models.dart';
 import 'package:qingdan/import/chaoxing/chaoxing_work_detail.dart';
@@ -180,6 +181,9 @@ class ChaoxingHarness {
   int loginLaunches = 0;
   int jarClears = 0;
 
+  /// v1.0.20：设置 → 学习通 →「打开网页版学习通」的假启动器计数。
+  int webLaunches = 0;
+
   Future<void> start({
     List<ChaoxingTask> tasks = const <ChaoxingTask>[],
     bool loggedIn = true,
@@ -235,6 +239,7 @@ class ChaoxingHarness {
       return null;
     };
     chaoxingCookieJarCleaner = () async => jarClears++;
+    chaoxingWebLauncher = (BuildContext _) => webLaunches++;
   }
 
   /// 还原成生产实现，避免污染同文件后面的用例。
@@ -242,6 +247,7 @@ class ChaoxingHarness {
     chaoxingDetailLauncher = showChaoxingDetail;
     chaoxingLoginLauncher = showChaoxingLogin;
     chaoxingCookieJarCleaner = clearChaoxingCookieJar;
+    chaoxingWebLauncher = showChaoxingWeb;
   }
 
   Finder key(String id) => find.byKey(ValueKey<String>(id));
