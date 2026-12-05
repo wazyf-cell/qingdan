@@ -22,7 +22,10 @@ license: AGPL-3.0-or-later
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.0+23
+# build-number 一步跳到 67：2026-12-02 有一版临时 1.0.20 包用 build 66 装到了
+# 荣耀真机（versionCode 2066），之后任何 code 低于它的包都被系统判为降级、
+# 拒绝覆盖安装。从 67 起递增，既能让那台机器正常升级，也不影响其他设备。
+version: 1.1.0+67
 
 environment:
   sdk: ^3.13.4
