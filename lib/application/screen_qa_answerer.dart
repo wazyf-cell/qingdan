@@ -30,8 +30,9 @@ class ScreenQaAnswerer {
 
   /// 单次截图最多等多久：45 秒（[AiAnswerClient.kChatTimeout]）+ 一次超时重试。
   ///
-  /// 悬浮卡片上没有「重试」按钮，也没法看进度，所以这里不再叠加自己的超时；
-  /// 客户端那一层已经限死，超时会以可读的一句话回来。
+  /// 悬浮卡片自己会显示阶段与已等秒数（`ScreenQaCard` 的 ticker），失败时给
+  /// 「重试」并复用上一张截图，所以这里不再叠加自己的超时：客户端那一层已经
+  /// 限死，超时会以可读的一句话回来，卡片负责把它摆给用户看。
   Future<ScreenQaReply> answer({
     required AiProfile profile,
     required String apiKey,

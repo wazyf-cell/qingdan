@@ -1,5 +1,6 @@
 package com.qingdan.qingdan.screenqa
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -30,13 +31,16 @@ import kotlin.math.min
 class ScreenQaOverlay(
     private val context: Context,
     private val onBallTap: () -> Unit,
+    private val onRetry: () -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
     private val metrics = context.resources.displayMetrics
 
     private val ball: TextView = buildBall()
-    private val card = ScreenQaCard(context) { hideAnswer() }
+    private val card = ScreenQaCard(context, onClose = { hideAnswer() }, onRetry = { onRetry() })
+
+    private var pulse: ValueAnimator? = null
 
     private lateinit var ballLp: WindowManager.LayoutParams
     private lateinit var cardLp: WindowManager.LayoutParams
@@ -99,24 +103,40 @@ class ScreenQaOverlay(
         if (cardShown) card.view.visibility = View.VISIBLE
     }
 
-    fun searching(searching: Boolean) {
-        ball.text = if (searching) "…" else "题"
-        ball.isEnabled = !searching
+    /**
+     * 进入等待态：球变成呼吸的「…」，卡片立刻出现并开始计时。
+     *
+     * 这一版的核心改动——以前球在抓完帧就恢复成「题」，请求期间的几十秒里
+     * 屏幕上没有任何变化，用户以为点空了。
+     */
+    fun beginLoading(stage: String) {
+        showCard()
+        card.showLoading(stage)
+        ball.text = "…"
+        startPulse()
+    }
+
+    /** 换阶段（截图中 → 识别中 → 请求中），计时不清零。 */
+    fun updateStage(stage: String) {
+        card.showLoading(stage)
     }
 
     fun showAnswer(text: String) {
-        if (!cardShown) {
-            try {
-                wm.addView(card.view, cardLp)
-                cardShown = true
-            } catch (_: Exception) {
-            }
-        }
+        endPulse()
+        showCard()
         card.show(text)
     }
 
+    fun showError(text: String, canRetry: Boolean) {
+        endPulse()
+        showCard()
+        card.showError(text, canRetry)
+    }
+
     fun hideAnswer() {
+        endPulse()
         if (cardShown) {
+            card.stop()
             try {
                 wm.removeView(card.view)
             } catch (_: Exception) {
@@ -128,11 +148,44 @@ class ScreenQaOverlay(
     }
 
     fun detach() {
+        endPulse()
         try {
             if (ball.parent != null) wm.removeView(ball)
         } catch (_: Exception) {
         }
         hideAnswer()
+    }
+
+    private fun showCard() {
+        if (!cardShown) {
+            try {
+                wm.addView(card.view, cardLp)
+                cardShown = true
+            } catch (_: Exception) {
+                // 权限被撤或窗口已失效：球还在，用户能再点一次。
+            }
+        }
+        card.view.visibility = View.VISIBLE
+    }
+
+    /** 球的呼吸动画：等待期间唯一一直在动的信号。 */
+    private fun startPulse() {
+        if (pulse != null) return
+        ball.alpha = 1f
+        pulse = ValueAnimator.ofFloat(1f, 0.35f).apply {
+            duration = 620L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { ball.alpha = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    private fun endPulse() {
+        pulse?.cancel()
+        pulse = null
+        ball.alpha = 1f
+        ball.text = "题"
     }
 
     private fun windowType(): Int =
