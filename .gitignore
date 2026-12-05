@@ -139,3 +139,6 @@ android/*.iml
 
 # 本机临时构建/截图缓存（2026-12-05，483MB，勿入库）
 /.tmp/
+
+# 题库夹具的生成物：docx / txt / 配图都由脚本现生成，不入库
+/tool/quizfixture/out/
