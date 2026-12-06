@@ -93,6 +93,15 @@ class TaskPaneModel extends ChangeNotifier {
 
   void clearActionError() => actionError = null;
 
+  /// 给模型外部的写路径（详情页 `_update` 之类）留一条可见提示。
+  ///
+  /// 详情页不能直接改 `actionError`：改完还得 `notifyListeners`，而那是
+  /// protected 成员。所以由模型开一个口子，一并做掉。
+  void reportActionError(String message) {
+    actionError = message;
+    notifyListeners();
+  }
+
   /// 详情面板的兜底快照：`detailTaskId` 指向的任务被**当前视图过滤掉**时
   /// （最典型：在「今天」里把到期日清空，它立刻不再属于「今天」），列表里
   /// 就找不到它，面板会变成空态——用户正编辑的东西凭空消失。

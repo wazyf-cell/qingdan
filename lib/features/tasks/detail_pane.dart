@@ -76,6 +76,9 @@ class _DetailPaneState extends State<DetailPane> {
       await _model.load();
     } on Object catch (e) {
       debugPrint('详情编辑写库失败：$e');
+      // 只打日志等于用户看不到：改标题 / 备注 / 优先级失败时界面安静回滚，
+      // 看起来像「改了但没生效」。走模型那条提示通道，列表页换成顶部回执。
+      _model.reportActionError('保存失败，请重试');
     }
   }
 
@@ -89,6 +92,7 @@ class _DetailPaneState extends State<DetailPane> {
       await _model.load();
     } on Object catch (e) {
       debugPrint('子任务刷新失败：$e');
+      _model.reportActionError('子任务操作失败，请重试');
     }
   }
 

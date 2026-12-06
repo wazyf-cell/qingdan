@@ -33,6 +33,13 @@ class SyncReport {
   /// 过程中捕获的全部异常（含 412 重试耗尽）。空列表 = 本次同步干净。
   final List<Object> errors = <Object>[];
 
+  /// 非致命异常：本轮数据同步本身成功，只有清理动作（墓碑回收）出了错。
+  ///
+  /// 不计进 [errors] 的理由：协调器把「errors 非空」当整轮失败并从退避序列
+  /// 重试，而一条删不掉的过期墓碑会让每次同步都显示失败、每轮都退避——
+  /// 数据其实已经对齐了。单独记，留给排查 / 后续界面展示。
+  final List<Object> warnings = <Object>[];
+
   /// 是否发生了任何数据变更（决定要不要写 manifest，省一次请求）。
   bool get hasChanges => uploaded > 0 || downloaded > 0 || merged > 0;
 
@@ -44,6 +51,7 @@ class SyncReport {
         'requests': requests,
         'durationMs': durationMs,
         'errors': errors.map((Object e) => e.toString()).toList(),
+        'warnings': warnings.map((Object e) => e.toString()).toList(),
       };
 
   @override

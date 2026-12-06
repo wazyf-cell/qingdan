@@ -48,18 +48,37 @@ class _PokeSyncStatus extends SyncStatusModel {
   }
 }
 
-/// 可让 `findTrashed` 必失败、并记录读库次数的用例子类。
+/// 可让 `findTrashed` / 删除类写操作必失败、并记录次数的用例子类。
 class _FlakyTaskUseCase extends TaskUseCase {
   _FlakyTaskUseCase(super.services);
 
   bool failReads = false;
   int reads = 0;
 
+  /// 写失败开关：覆盖点「彻底删除」与「清空回收站」两条路径。
+  bool failWrites = false;
+  int deleteForeverCalls = 0;
+  int emptyTrashCalls = 0;
+
   @override
   Future<List<Task>> findTrashed() {
     reads++;
     if (failReads) throw StateError('模拟回收站读库失败');
     return super.findTrashed();
+  }
+
+  @override
+  Future<void> deleteForever(String id) {
+    deleteForeverCalls++;
+    if (failWrites) throw StateError('模拟彻底删除失败');
+    return super.deleteForever(id);
+  }
+
+  @override
+  Future<int> emptyTrash() {
+    emptyTrashCalls++;
+    if (failWrites) throw StateError('模拟清空回收站失败');
+    return super.emptyTrash();
   }
 }
 
@@ -180,6 +199,61 @@ void main() {
 
     expect(find.text('读不到'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('trash-error')), findsNothing);
+  });
+
+  // 批 5（代码复查）：写操作失败以前只 debugPrint，界面上「点了没反应」——
+  // 更糟的是失败后 `_reload()` 成功会把 `_error` 清掉，连失败文案都看不见。
+  testWidgets('彻底删除失败：提示留着，重试重跑那次删除而不是只重读列表',
+      (tester) async {
+    final Task t = await trashOne(tester, '删不掉');
+    await pumpTrash(tester);
+
+    flaky.failWrites = true;
+    await tester.longPress(find.byKey(ValueKey<String>(t.id)));
+    await tester.pumpAndSettle();
+    await h.tapIo(tester, find.text('彻底删除'));
+    await h.tapIo(tester, find.widgetWithText(FilledButton, '彻底删除'));
+    await settle(tester);
+
+    expect(find.byKey(const ValueKey<String>('trash-error')), findsOneWidget,
+        reason: '写失败必须看得见，不能安静回滚');
+    expect(find.text('彻底删除失败，请重试'), findsOneWidget);
+    expect(flaky.deleteForeverCalls, 1);
+    final Task? still = await h.io<Task?>(
+        tester, () => h.taskUseCase.findById(t.id));
+    expect(still, isNotNull, reason: '没删掉就是还在库里');
+
+    // 重试：重跑同一件事，不是把列表重读一遍糊过去。
+    flaky.failWrites = false;
+    await h.tapIo(tester, find.byKey(const ValueKey<String>('trash-retry')));
+    await settle(tester);
+
+    expect(flaky.deleteForeverCalls, 2, reason: '重试必须重跑删除动作');
+    expect(find.byKey(const ValueKey<String>('trash-error')), findsNothing);
+    expect(await h.io<Task?>(tester, () => h.taskUseCase.findById(t.id)), isNull);
+  });
+
+  testWidgets('清空失败：提示留着，重试后真空了', (tester) async {
+    await trashOne(tester, '甲');
+    await trashOne(tester, '乙');
+    await pumpTrash(tester);
+
+    flaky.failWrites = true;
+    await h.tapIo(tester, find.text('清空回收站'));
+    await h.tapIo(tester, find.widgetWithText(FilledButton, '清空回收站'));
+    await settle(tester);
+
+    expect(find.text('清空失败，请重试'), findsOneWidget);
+    expect(flaky.emptyTrashCalls, 1);
+    expect((await h.io(tester, () => h.taskUseCase.findTrashed()))!.length, 2,
+        reason: '清空失败后两条都该还在');
+
+    flaky.failWrites = false;
+    await h.tapIo(tester, find.byKey(const ValueKey<String>('trash-retry')));
+    await settle(tester);
+
+    expect(flaky.emptyTrashCalls, 2, reason: '重试必须重跑清空动作');
+    expect(find.text('回收站是空的'), findsOneWidget);
   });
 
   testWidgets('同步成功一轮后自动重读：别的设备删/恢复的任务不用重启就能看到',

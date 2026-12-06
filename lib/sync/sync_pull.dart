@@ -5,6 +5,7 @@
 /// （本地无 → 插入；unchanged / takeRemote / merged / takeLocal）与墓碑处理。
 library;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
 import '../data/sync_state_dao.dart';
@@ -172,6 +173,9 @@ class SyncPuller {
   /// 复活该行（墓碑没了它学不到删除），这是明知的取舍，不是 bug。
   ///
   /// 只在类型循环跑完之后调用：先把墓碑消费掉，再考虑删。
+  ///
+  /// 失败进 [SyncReport.warnings] 而不是 errors：errors 非空会让协调器把这轮
+  /// 判成失败并退避重试，而这里只是清理动作出了岔子，实体数据早已对齐。
   Future<void> reapTombstones(List<RemoteObject> tombstones, DateTime now) async {
     final int cutoff = now.toUtc().millisecondsSinceEpoch -
         kTombstoneRetention.inMilliseconds;
@@ -184,7 +188,8 @@ class SyncPuller {
         await _backend.delete(o.path);
       } catch (e) {
         // 读不出来 / 删失败：本轮不动它，下一轮再试。
-        _report.errors.add(e);
+        debugPrint('墓碑回收失败（${o.path}）：$e');
+        _report.warnings.add(e);
       }
     }
   }

@@ -85,7 +85,7 @@ void main() {
     expect(fx.cloudFileTree(), contains('tombstones/fresh-deleted-id.json'));
   });
 
-  test('③ 回收失败不删（记 errors，下一轮再试）', () async {
+  test('③ 回收失败不删（记 warnings，下一轮再试）', () async {
     final DateTime now = DateTime.now().toUtc();
     await putTombstone(
       'stuck-deleted-id',
@@ -96,7 +96,10 @@ void main() {
     final _FailingDeleteBackend failing = _FailingDeleteBackend(fx.backend);
     final report = await SyncEngine(backend: failing, db: fx.device1.db).sync();
 
-    expect(report.errors, isNotEmpty, reason: '删除失败必须进报告');
+    expect(report.warnings, isNotEmpty, reason: '删除失败必须进报告');
+    // 关键：不能记进 errors。协调器把「errors 非空」当整轮失败并退避重试，
+    // 一条删不掉的过期墓碑会让每次同步都显示失败——数据其实早对齐了。
+    expect(report.errors, isEmpty, reason: '回收失败是清理问题，不是同步失败');
     expect(fx.cloudFileTree(), contains('tombstones/stuck-deleted-id.json'),
         reason: '删失败就不能当删掉了');
   });

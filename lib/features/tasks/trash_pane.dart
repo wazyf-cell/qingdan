@@ -8,6 +8,7 @@ import 'package:qingdan/features/shell/sidebar/sidebar_model.dart';
 import 'package:qingdan/features/shell/sidebar/sync_status_model.dart';
 import 'package:qingdan/features/tasks/task_pane_model.dart';
 import 'package:qingdan/features/tasks/task_row.dart';
+import 'package:qingdan/features/tasks/trash_error_view.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
@@ -96,12 +97,34 @@ class _TrashPaneState extends State<TrashPane> {
   Future<bool> _run(Future<void> Function() action, String failure) async {
     try {
       await action();
+      _failedAction = null;
       return true;
     } on Object catch (e) {
       debugPrint('$failure：$e');
+      _failedAction = action;
       if (mounted) setState(() => _error = failure);
       return false;
     }
+  }
+
+  /// 上次失败的写操作（「重试」按钮重跑它，而不是只把列表重读一遍——
+  /// 只重读会显示「列表回来了」，但那件事其实还是没做）。
+  Future<void> Function()? _failedAction;
+
+  Future<void> _retry() async {
+    final Future<void> Function()? action = _failedAction;
+    if (action == null) {
+      await _reload();
+      return;
+    }
+    // 失败文案沿用上一条：重试失败时不该变一句新的、让人以为是别的问题。
+    final bool ok = await _run(action, _error ?? '操作失败，请重试');
+    if (ok) {
+      await _reload();
+      return;
+    }
+    // 重试又失败：留在失败态，继续可重试。
+    if (mounted) setState(() {});
   }
 
   @override
@@ -155,7 +178,7 @@ class _TrashPaneState extends State<TrashPane> {
     if (!_loaded) return const SizedBox.expand();
     final String? error = _error;
     if (error != null) {
-      return _TrashError(message: error, onRetry: _reload);
+      return TrashErrorView(message: error, onRetry: _retry);
     }
     if (_trashed.isEmpty) {
       return Center(
@@ -211,8 +234,11 @@ class _TrashPaneState extends State<TrashPane> {
       actionLabel: '彻底删除',
     );
     if (confirmed != true) return;
-    await _run(
+    final bool ok = await _run(
         () async => _useCase?.deleteForever(task.id), '彻底删除失败，请重试');
+    // 失败时**不**重读：`_reload()` 成功会把 `_error` 清成 null，
+    // 刚写下的「彻底删除失败」一句都看不见，用户只会觉得点了没反应。
+    if (!ok) return;
     await _reload();
   }
 
@@ -224,7 +250,9 @@ class _TrashPaneState extends State<TrashPane> {
       actionLabel: '清空回收站',
     );
     if (confirmed != true) return;
-    await _run(() async => _useCase?.emptyTrash(), '清空失败，请重试');
+    final bool ok =
+        await _run(() async => _useCase?.emptyTrash(), '清空失败，请重试');
+    if (!ok) return; // 同 _deleteForever：重读会把失败提示抹掉。
     await _reload();
   }
 
@@ -251,35 +279,6 @@ class _TrashPaneState extends State<TrashPane> {
                 backgroundColor: colors.overdue,
                 foregroundColor: Colors.white),
             child: Text(actionLabel),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 读/写失败态：说清是失败、给一个「重试」。
-class _TrashError extends StatelessWidget {
-  const _TrashError({required this.message, required this.onRetry});
-
-  final String message;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppColors colors = AppColors.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(message,
-              key: const ValueKey<String>('trash-error'),
-              style: TextStyle(fontSize: 13, color: colors.textFaint)),
-          const SizedBox(height: AppDimens.s8),
-          TextButton(
-            key: const ValueKey<String>('trash-retry'),
-            onPressed: () => onRetry(),
-            child: const Text('重试'),
           ),
         ],
       ),

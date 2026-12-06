@@ -100,6 +100,20 @@ void main() {
         reason: 'fire-and-forget 的重载不许把异常抛成 Zone 未捕获');
   });
 
+  // 批 5（代码复查）：详情页的写路径在模型外（detail_pane 自己 catch），
+  // 以前只 debugPrint——改标题/备注失败时界面安静回滚，看起来像「改了没生效」。
+  testWidgets('详情页写库失败：经 reportActionError 在列表页给出回执', (tester) async {
+    await h.pumpAtWidth(tester, 411);
+    expect(find.byKey(kAppToastKey), findsNothing);
+
+    h.paneModel.reportActionError('保存失败，请重试');
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(kAppToastKey), findsOneWidget,
+        reason: '详情页的失败也必须有一条走模型的提示通道');
+    expect(find.text('保存失败，请重试'), findsOneWidget);
+  });
+
   testWidgets('删除失败时不说「已删除」', (tester) async {
     await h.pumpAtWidth(tester, 411);
     final Task milk = await taskNamed(tester, '买牛奶');
