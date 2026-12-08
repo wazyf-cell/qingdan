@@ -9,6 +9,8 @@ import "package:qingdan/theme/app_colors.dart";
 import "package:qingdan/theme/app_dimens.dart";
 import "package:qingdan/theme/app_typography.dart";
 
+import "sync_field.dart";
+
 /// 设置 · 同步节（M3 §3.3，替换 M2 占位）。
 ///
 /// 只经 [SyncConfigStore] 读写配置（非敏感项进 prefs、密码进系统凭据库）；
@@ -35,6 +37,10 @@ class _SyncSectionState extends State<SyncSection> {
 
   bool _enabled = false;
   bool _loaded = false;
+
+  /// 应用密码是否明文显示。默认遮挡；这是本机屏幕上的临时开关，不落盘。
+  /// 密码本身只存在系统凭据库，明文只在这一页的内存里出现。
+  bool _showPassword = false;
   String? _saveError;
   _TestState _test = _TestState.none;
   String _testMessage = "";
@@ -185,17 +191,33 @@ class _SyncSectionState extends State<SyncSection> {
             title: Text("启用同步",
                 style: AppTypography.body.copyWith(color: colors.textPrimary)),
           ),
-          _field(colors, "服务器地址", _baseUrl,
+          _field("服务器地址", _baseUrl,
               fieldKey: "sync-url",
               hint: "https://dav.jianguoyun.com/dav/qingdan/"),
           Text("地址必须带非空子路径（如 /dav/qingdan/），直接指向根目录会失败。",
               style: AppTypography.meta.copyWith(color: colors.textFaint)),
           const SizedBox(height: AppDimens.s12),
-          _field(colors, "账号", _username,
+          _field("账号", _username,
               fieldKey: "sync-user", hint: "name@example.com"),
           const SizedBox(height: AppDimens.s12),
-          _field(colors, "应用密码", _password,
-              fieldKey: "sync-password", obscure: true),
+          _field("应用密码", _password,
+              fieldKey: "sync-password",
+              obscure: !_showPassword,
+              suffix: IconButton(
+                key: const ValueKey<String>("sync-password-reveal"),
+                tooltip: _showPassword ? "隐藏密码" : "显示密码",
+                icon: Icon(
+                  _showPassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                  color: colors.textSecondary,
+                ),
+                onPressed: () =>
+                    setState(() => _showPassword = !_showPassword),
+              )),
+          Text("应用密码只存在系统凭据库，不随同步上传；换设备要重新填一次。",
+              style: AppTypography.meta.copyWith(color: colors.textFaint)),
           const SizedBox(height: AppDimens.s12),
           Row(
             children: <Widget>[
@@ -261,36 +283,19 @@ class _SyncSectionState extends State<SyncSection> {
   }
 
   Widget _field(
-    AppColors colors,
     String label,
     TextEditingController controller, {
     String? fieldKey,
     String? hint,
     bool obscure = false,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(label,
-            style: AppTypography.meta.copyWith(color: colors.textSecondary)),
-        const SizedBox(height: AppDimens.s4),
-        TextField(
-          key: fieldKey == null ? null : ValueKey<String>(fieldKey),
-          controller: controller,
-          obscureText: obscure,
-          style: AppTypography.body.copyWith(color: colors.textPrimary),
-          decoration: InputDecoration(
-            isDense: true,
-            hintText: hint,
-            hintStyle: AppTypography.body.copyWith(color: colors.textFaint),
-            filled: true,
-            fillColor: colors.surfaceHigh,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppDimens.radiusDesktop),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+    Widget? suffix,
+  }) =>
+      SyncField(
+        label: label,
+        controller: controller,
+        fieldKey: fieldKey,
+        hint: hint,
+        obscure: obscure,
+        suffix: suffix,
+      );
 }

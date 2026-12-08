@@ -86,6 +86,28 @@ void main() {
     expect(prefs.getInt(SettingsModel.kTrashPurgeDaysKey), 7);
   });
 
+  testWidgets('应用密码有明文查看按钮，默认遮挡、点一次才显示',
+      (WidgetTester tester) async {
+    await pumpNarrow(tester);
+    await h.openGroup(tester, 'settings-group-dataSync');
+    await openRow(tester, 'settings-data');
+
+    TextField pwdField() => tester.widget<TextField>(
+        find.byKey(const ValueKey<String>('sync-password')));
+
+    expect(pwdField().obscureText, isTrue, reason: '默认必须遮挡');
+
+    await tester.tap(
+        find.byKey(const ValueKey<String>('sync-password-reveal')));
+    await tester.pumpAndSettle();
+    expect(pwdField().obscureText, isFalse, reason: '点一下应能明文查看');
+
+    await tester.tap(
+        find.byKey(const ValueKey<String>('sync-password-reveal')));
+    await tester.pumpAndSettle();
+    expect(pwdField().obscureText, isTrue, reason: '再点一下要能收回');
+  });
+
   testWidgets('通用页：语言仍是明说「没做」的占位，更新通道已是真控件两行',
       (WidgetTester tester) async {
     await pumpNarrow(tester);
