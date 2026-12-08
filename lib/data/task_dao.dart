@@ -8,6 +8,7 @@ import '../domain/task_priority.dart';
 import '../domain/timestamps.dart';
 import 'op_log_writer.dart';
 import 'row_diff.dart';
+import 'tag_link_op_log.dart';
 
 /// 任务 DAO（F2/F3/F4/F8/F9/F10）。
 ///
@@ -152,10 +153,17 @@ class TaskDao {
     ));
   }
 
-  /// 彻底删除（F4）并记 delete op-log；子任务随外键 CASCADE 清除。
+  /// 彻底删除（F4）并记 delete op-log；子任务与标签关联随外键 CASCADE 清除。
+  ///
+  /// 关联行是级联删的、不会自动产生流水，须先读出来补 delete 流水，
+  /// 否则云端那份关联永远留着（详见 `tag_link_op_log.dart`）。
   Future<void> deleteForever(String id) async {
     final Map<String, Object?>? row = await _rawRow(id);
     if (row == null) return;
+    final List<Map<String, Object?>> links = await _db.query('task_tags',
+        columns: <String>['id'],
+        where: 'task_id = ?',
+        whereArgs: <Object?>[id]);
     await _db.transaction((Transaction txn) async {
       await txn.delete('tasks', where: 'id = ?', whereArgs: <Object?>[id]);
       await _opLog.append(
@@ -168,6 +176,8 @@ class TaskDao {
               field: 'title', oldValue: row['title'] as String?, newValue: null),
         ],
       );
+      await appendTagLinkDeletes(
+          txn, _opLog, links.map((Map<String, Object?> l) => l['id']! as String));
     });
   }
 

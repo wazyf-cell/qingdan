@@ -124,7 +124,7 @@ void main() {
           "SELECT count(*) AS c FROM sqlite_master WHERE type = 'table'");
       expect(
           tables.first['c'],
-          13, // _meta + 6 业务表 + sync_state（v3）+ 课表域 5 张（v4）
+          14, // _meta + 6 业务表 + sync_state（v3）+ 课表域 5 张（v4）+ synced_settings（v7）
           reason: '表数量是硬计数：新增表必须在此登记，防止重复建表或漏建悄悄发生');
       final List<Map<String, Object?>> names = await db.rawQuery(
           "SELECT name FROM sqlite_master WHERE type = 'table'");
@@ -132,6 +132,7 @@ void main() {
         names.map((Map<String, Object?> r) => r['name']).toSet(),
         containsAll(<String>[
           'semesters', 'timetables', 'time_details', 'courses', 'import_batches',
+          'synced_settings',
         ]),
       );
       await db.close();

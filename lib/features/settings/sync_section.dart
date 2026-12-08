@@ -216,7 +216,9 @@ class _SyncSectionState extends State<SyncSection> {
                 onPressed: () =>
                     setState(() => _showPassword = !_showPassword),
               )),
-          Text("应用密码只存在系统凭据库，不随同步上传；换设备要重新填一次。",
+          Text("应用密码只存在系统凭据库，不随同步上传；换设备要重新填一次。"
+              "偏好与登录凭据（应用密码除外）会随同步上传到你的云盘，以便换设备后"
+              "直接可用；它们是明文 JSON，请确保云盘账号本身安全。",
               style: AppTypography.meta.copyWith(color: colors.textFaint)),
           const SizedBox(height: AppDimens.s12),
           Row(
@@ -282,20 +284,14 @@ class _SyncSectionState extends State<SyncSection> {
     );
   }
 
-  Widget _field(
-    String label,
-    TextEditingController controller, {
-    String? fieldKey,
-    String? hint,
-    bool obscure = false,
-    Widget? suffix,
-  }) =>
+  /// 纯展示件在 `sync_field.dart`；这里只保留调用形式，线上传参数。
+  Widget _field(String label, TextEditingController c,
+          {String? fieldKey, String? hint, bool obscure = false, Widget? suffix}) =>
       SyncField(
-        label: label,
-        controller: controller,
-        fieldKey: fieldKey,
-        hint: hint,
-        obscure: obscure,
-        suffix: suffix,
-      );
+          label: label,
+          controller: c,
+          fieldKey: fieldKey,
+          hint: hint,
+          obscure: obscure,
+          suffix: suffix);
 }

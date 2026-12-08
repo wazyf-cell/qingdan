@@ -18,6 +18,10 @@ abstract class SecureStore {
   Future<void> write(String key, String value);
 
   Future<void> delete(String key);
+
+  /// 全部条目。默认实现返回空表——只给不支持枚举的实现兜底，
+  /// 生产实现与内存实现都必须覆盖它（同步镜像要靠它扫全量凭据）。
+  Future<Map<String, String>> readAll() async => const <String, String>{};
 }
 
 /// 生产实现：flutter_secure_storage（双端系统凭据库）。
@@ -36,6 +40,9 @@ class SecureStorageStore implements SecureStore {
 
   @override
   Future<void> delete(String key) => _storage.delete(key: key);
+
+  @override
+  Future<Map<String, String>> readAll() => _storage.readAll();
 }
 
 /// 内存实现（仅测试用）。生产代码不得引用。
@@ -56,4 +63,8 @@ class InMemorySecureStore implements SecureStore {
 
   @override
   Future<void> delete(String key) async => _data.remove(key);
+
+  @override
+  Future<Map<String, String>> readAll() async =>
+      Map<String, String>.unmodifiable(_data);
 }

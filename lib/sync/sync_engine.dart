@@ -31,17 +31,25 @@ import 'sync_push.dart';
 import 'sync_report.dart';
 import 'sync_serializer.dart';
 import 'sync_state_writer.dart';
+import 'synced_settings.dart';
 
 /// 同步引擎。一个实例绑定一台设备的本地库；可复用（每次 [sync] 独立）。
 class SyncEngine {
   /// [writer] 只给测试用：换成计数子类以断言「空轮询不读整表」（批 2④）。
+  /// [settingsMirror] 给「全量同步」用：同步前后在 prefs/凭据库与镜像表之间
+  /// 各搬一次。为 null 时 `setting` 类型照常同步表里的行，只是不与源同步。
   SyncEngine({
     required SyncBackend backend,
     required Database db,
     SyncStateWriter writer = const SyncStateWriter(),
+    SyncedSettingsMirror? settingsMirror,
   })  : _db = db,
         _stateDao = SyncStateDao(db),
         _backend = CountingSyncBackend(backend, SyncReport()),
+        // 形参名是公开的 settingsMirror、字段是私有的 _settingsMirror，
+        // 与下面的 writer 同一原因无法用初始化形参。
+        // ignore: prefer_initializing_formals
+        _settingsMirror = settingsMirror,
         // 形参名是公开的 writer、字段是私有的 _writer，无法用初始化形参。
         // ignore: prefer_initializing_formals
         _writer = writer {
@@ -58,6 +66,7 @@ class SyncEngine {
   final SyncStateDao _stateDao;
   final CountingSyncBackend _backend;
   final SyncStateWriter _writer;
+  final SyncedSettingsMirror? _settingsMirror;
   late final SyncPuller _puller;
   late final SyncPusher _pusher;
 
@@ -73,6 +82,13 @@ class SyncEngine {
       // 一轮请求才在 409/412 上炸出误导性错误（实测教训，见 ensureRoot）。
       await _backend.ensureReady();
       final String deviceId = await DeviceId.ensureDeviceId(_db);
+      // 全量同步：先把 prefs/凭据库的当前值镜像进表，再按普通实体推拉。
+      // 只有值真的变了才写行，空轮询不会制造上传意图。
+      try {
+        await _settingsMirror?.pushToTable();
+      } catch (e) {
+        _report.errors.add(e);
+      }
       // 墓碑目录每轮只列一次（批 2②）：以前每个类型各列一遍同一个目录，
       // 8 个类型 = 8 次白烧的列表请求。类型过滤在条目内做（墓碑的类型写在
       // JSON 里，文件名只有 id），所以列表本身与类型无关。
@@ -96,6 +112,12 @@ class SyncEngine {
       // 墓碑回收（批 2③）：本轮已消费完，再删掉过期墓碑，否则云端只增不减。
       try {
         await _puller.reapTombstones(tombstones, DateTime.now().toUtc());
+      } catch (e) {
+        _report.errors.add(e);
+      }
+      // 拉取合并后的终态写回 prefs/凭据库：另一台设备改过的偏好与凭据在这里生效。
+      try {
+        await _settingsMirror?.applyToSources();
       } catch (e) {
         _report.errors.add(e);
       }

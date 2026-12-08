@@ -4,6 +4,7 @@ import 'course_tables.dart';
 import 'migration_v1_v3.dart';
 import 'migration_v5.dart';
 import 'migration_v6.dart';
+import 'migration_v7.dart';
 
 /// 单条版本化迁移：从上一版本升到 [version] 时执行 [up]。
 ///
@@ -73,6 +74,11 @@ final List<Migration> kMigrations = <Migration>[
           '同事务三步数据迁移：匿名作息绑当前学期 → seed 内置模板 builtin-college'
           '（固定 id、INSERT OR IGNORE、不写 op-log，不参与同步）→ is_active 兜底',
       up: migrateV6),
+  Migration(
+      version: 7,
+      description: '全量同步：task_tags 补 id/modified_time（原复合主键无主键列，'
+          '同步层通用路径用不上）；新建 synced_settings 作为偏好与凭据的镜像表',
+      up: migrateV7),
 ];
 
 /// 当前最新 schema 版本。

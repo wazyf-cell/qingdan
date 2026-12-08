@@ -69,6 +69,44 @@ void main() {
           reason: '标签本体不随任务删除');
       await env.close();
     });
+
+    // v7 起 task_tags 参与同步：级联删不会自己产生 op-log，若不补，
+    // 云端那份关联文件会一直留着，对端就挂着一个指向已删任务的关联。
+    test('删任务时补写关联的 delete 流水（否则云端残留）', () async {
+      final DaoTestDb env = await DaoTestDb.open();
+      final t = await env.taskDao.insert(title: '任务');
+      final g = await env.tagDao.insert(name: '标签');
+      await env.tagDao.attachToTask(taskId: t.id, tagId: g.id);
+
+      await env.taskDao.deleteForever(t.id);
+
+      final List<Map<String, Object?>> rows = await env.opLogRows();
+      final List<String> tagLinkDeletes = <String>[
+        for (final Map<String, Object?> r in rows)
+          if (r['entity_type'] == 'task_tag' && r['operation'] == 'delete')
+            r['entity_id']! as String,
+      ];
+      expect(tagLinkDeletes, <String>['${t.id}~${g.id}']);
+      await env.close();
+    });
+
+    test('删标签时同样补写关联的 delete 流水', () async {
+      final DaoTestDb env = await DaoTestDb.open();
+      final t = await env.taskDao.insert(title: '任务');
+      final g = await env.tagDao.insert(name: '标签');
+      await env.tagDao.attachToTask(taskId: t.id, tagId: g.id);
+
+      await env.tagDao.delete(g.id);
+
+      final List<Map<String, Object?>> rows = await env.opLogRows();
+      expect(
+          rows.where((Map<String, Object?> r) =>
+              r['entity_type'] == 'task_tag' &&
+              r['operation'] == 'delete' &&
+              r['entity_id'] == '${t.id}~${g.id}'),
+          isNotEmpty);
+      await env.close();
+    });
   });
 
   group('op-log 完整性（F38）', () {

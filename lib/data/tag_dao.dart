@@ -7,6 +7,7 @@ import '../domain/tag.dart';
 import 'in_chunks.dart';
 import 'op_log_writer.dart';
 import 'row_diff.dart';
+import 'tag_link_op_log.dart';
 
 /// 标签 DAO 与任务↔标签关联 DAO（F11，P1：表与 DAO 在 M1 就位，暂无用例/UI）。
 class TagDao {
@@ -71,13 +72,15 @@ class TagDao {
       limit: 1,
     ));
     if (count > 0) return;
-    final TaskTag link = TaskTag(taskId: taskId, tagId: tagId);
+    final TaskTag link = TaskTag.of(taskId: taskId, tagId: tagId);
     await _db.transaction((Transaction txn) async {
       await txn.insert('task_tags', link.toMap());
       await _opLog.append(
         txn,
         entityType: OpLogEntityType.taskTag,
-        entityId: '$taskId:$tagId',
+        // 与 TaskTag.id 同源：op-log 的 entityId 就是同步主键，
+        // 两处各拼一份的话摘标签时会去删一个不存在的云端对象。
+        entityId: link.id,
         operation: OpLogOperation.create,
         changes: <FieldChange>[
           FieldChange(field: 'tagId', oldValue: null, newValue: tagId),
@@ -107,7 +110,7 @@ class TagDao {
       await _opLog.append(
         txn,
         entityType: OpLogEntityType.taskTag,
-        entityId: '$taskId:$tagId',
+        entityId: TaskTag(taskId: taskId, tagId: tagId).id,
         operation: OpLogOperation.delete,
         changes: <FieldChange>[],
       );
@@ -171,6 +174,14 @@ class TagDao {
   Future<void> delete(String id) async {
     final Tag? existing = await findById(id);
     if (existing == null) return;
+    // 与删任务同理：关联行靠 CASCADE 消失，不会自己产生 delete op-log，
+    // 云端那份关联文件会一直留着。先读出来，再逐个补流水。
+    final List<Map<String, Object?>> links = await _db.query(
+      'task_tags',
+      columns: <String>['id'],
+      where: 'tag_id = ?',
+      whereArgs: <Object?>[id],
+    );
     await _db.transaction((Transaction txn) async {
       await txn.delete('tags', where: 'id = ?', whereArgs: <Object?>[id]);
       await _opLog.append(
@@ -182,6 +193,8 @@ class TagDao {
           FieldChange(field: 'name', oldValue: existing.name, newValue: null),
         ],
       );
+      await appendTagLinkDeletes(
+          txn, _opLog, links.map((Map<String, Object?> l) => l['id']! as String));
     });
   }
 

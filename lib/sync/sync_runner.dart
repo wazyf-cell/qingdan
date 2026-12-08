@@ -9,10 +9,12 @@ library;
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
 import 'rate_limiter_backend.dart';
+import 'secure_store.dart';
 import 'sync_backend.dart';
 import 'sync_config_store.dart';
 import 'sync_engine.dart';
 import 'sync_report.dart';
+import 'synced_settings.dart';
 import 'webdav_backend.dart';
 import 'webdav_transport.dart';
 
@@ -106,7 +108,16 @@ class _WebDavRunner implements SyncRunner {
   Future<SyncReport> run() {
     // 勘误3：每轮新建引擎。SyncReport 在构造期被绑进 CountingSyncBackend
     // 且不跨 sync() 复位，复用实例会让第二轮报告累加第一轮。
-    return SyncEngine(backend: _backend, db: _db).sync();
+    //
+    // 2026-12-08 全量同步：挂上镜像器，让偏好与凭据（WebDAV 密码除外）跟着走。
+    return SyncEngine(
+      backend: _backend,
+      db: _db,
+      settingsMirror: SyncedSettingsMirror(
+        db: _db,
+        secure: SecureStorageStore(),
+      ),
+    ).sync();
   }
 
   @override

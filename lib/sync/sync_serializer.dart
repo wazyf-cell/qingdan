@@ -21,6 +21,9 @@ const Map<String, String> kEntityTable = <String, String>{
   'list': 'lists',
   'subtask': 'subtasks',
   'tag': 'tags',
+  // 全量同步（2026-12-08）：任务↔标签关联与「偏好/凭据镜像」也走同一条引擎。
+  'task_tag': 'task_tags',
+  'setting': 'synced_settings',
 };
 
 /// 引擎按此顺序处理各实体类型：父实体先落库，外键（如 subtask.task_id）
@@ -40,9 +43,13 @@ const Map<String, String> kEntityTable = <String, String>{
 /// **M4a S6 加课表四类，顺序同理**：`timetables.semester_id` 与
 /// `courses.semester_id` → `semesters(id)`，`time_details.timetable_id` →
 /// `timetables(id)`，所以 `semester → timetable → time_detail → course`
-/// 必须整体排在 `list` 之前。`import_batches` 与 `task_tags` 一样**不同步**
-/// （2026-10-10 定案 3：本地簿记），因此 `courses.import_batch_id` 在序列化
-/// 两侧都要剔除，否则接收端落库必 787。
+/// 必须整体排在 `list` 之前。`import_batches` 仍是**本地簿记不同步**
+/// （2026-10-10 定案 3），因此 `courses.import_batch_id` 在序列化两侧都要
+/// 剔除，否则接收端落库必 787。
+///
+/// **2026-12-08 全量同步**：主人定案「除 WebDAV 应用密码外全部同步」，
+/// `task_tag`（任务↔标签关联）与 `setting`（偏好/凭据镜像）进表。前者有
+/// 外键指向 tasks/tags，故排在两者之后；后者无外键，排最后。
 const List<String> kEntityTypes = <String>[
   'semester',
   'timetable',
@@ -52,6 +59,10 @@ const List<String> kEntityTypes = <String>[
   'task',
   'subtask',
   'tag',
+  // task_tags 有外键指向 tasks / tags，必须排在两者之后；
+  // setting 没有外键依赖，排最后不影响任何人。
+  'task_tag',
+  'setting',
 ];
 
 /// 云端对象路径：`entities/<类型>/<id>.json`。
