@@ -10,6 +10,7 @@ import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
+import 'course_auto_fetch_tile.dart';
 import 'course_editor_sheet.dart' show showCourseEditor;
 import 'course_manage_page.dart' show showCourseManagePage;
 import 'course_page_scaffold.dart';
@@ -136,6 +137,7 @@ class CourseSetupPage extends StatelessWidget {
             },
           ),
           _ExportRow(model: model, onAfter: () => model.load()),
+          const CourseAutoFetchTile(),
           const SizedBox(height: AppDimens.s16),
           _section(colors, '管理'),
           ListTile(

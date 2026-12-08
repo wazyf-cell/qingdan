@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qingdan/application/app_services.dart';
 import 'package:qingdan/application/course_use_case.dart';
@@ -29,6 +30,8 @@ void main() {
   late CoursePaneModel model;
 
   setUp(() async {
+    // 设置页新增了「自动更新课表」开关，它开机读一次 SharedPreferences。
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     db = await databaseFactory.openDatabase(
       inMemoryDatabasePath,
       options: OpenDatabaseOptions(

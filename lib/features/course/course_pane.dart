@@ -1,18 +1,23 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'package:qingdan/domain/course.dart';
 import 'package:qingdan/features/shell/sidebar/sync_status_model.dart';
+import 'package:qingdan/import/course/schedule_file.dart';
 import 'package:qingdan/theme/app_colors.dart';
 import 'package:qingdan/theme/app_dimens.dart';
 import 'package:qingdan/theme/app_typography.dart';
 
+import 'course_auto_fetch.dart';
 import 'course_grid.dart';
 import 'course_pane_actions.dart';
 import 'course_pane_empty.dart';
 import 'course_pane_model.dart';
 import 'course_setup.dart';
 import 'course_toast.dart';
+import 'course_update_banner.dart';
 import 'course_week_header.dart';
 import 'import_history_sheet.dart';
 import 'import_wizard/import_wizard.dart';
@@ -40,6 +45,9 @@ class _CoursePaneState extends State<CoursePane> with CoursePaneActions {
   SyncStatusModel? _sync;
   DateTime? _lastSyncSeen;
 
+  /// 后台拉到且与上次不同的课表；非空时顶部出现「有更新」提示条。
+  ScheduleTable? _update;
+
   @override
   void initState() {
     super.initState();
@@ -62,7 +70,37 @@ class _CoursePaneState extends State<CoursePane> with CoursePaneActions {
           syncedAt != null &&
           (model.loadedAt == null || syncedAt.isAfter(model.loadedAt!));
       if (!model.loaded || stale) model.load();
+      unawaited(_runAutoFetch());
     });
+  }
+
+  /// 自动更新：只在进入课表页时跑一次，失败一律安静（提示条之外不打扰）。
+  /// 装配点没设置（纯 UI 测试）就直接返回，不碰凭据库与网络。
+  Future<void> _runAutoFetch() async {
+    final CourseAutoFetchRunner? runner = courseAutoFetchRunner;
+    if (runner == null) return;
+    final CourseAutoFetchOutcome out = await runner();
+    if (!mounted) return;
+    setState(() => _update =
+        out.status == CourseAutoFetchStatus.changed ? out.table : null);
+  }
+
+  Future<void> _importUpdate() async {
+    final ScheduleTable? table = _update;
+    if (table == null) return;
+    final CoursePaneModel model = context.read<CoursePaneModel>();
+    await showImportWizard(context, scraped: table);
+    await markCourseUpdateSeen(table);
+    if (!mounted) return;
+    setState(() => _update = null);
+    await model.load();
+  }
+
+  /// 「这次先不看」也要记下指纹：否则下次过了冷却又弹同一份更新。
+  void _dismissUpdate() {
+    final ScheduleTable? table = _update;
+    if (table != null) unawaited(markCourseUpdateSeen(table));
+    setState(() => _update = null);
   }
 
   @override
@@ -99,6 +137,11 @@ class _CoursePaneState extends State<CoursePane> with CoursePaneActions {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (_update != null)
+          CourseUpdateBanner(
+            onImport: _importUpdate,
+            onDismiss: _dismissUpdate,
+          ),
         if (model.todayInSemester)
           TodaySummaryBar(
             today: model.today,

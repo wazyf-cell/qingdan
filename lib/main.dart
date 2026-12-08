@@ -16,6 +16,7 @@ import 'package:qingdan/app_lifecycle.dart';
 import 'package:qingdan/data/database.dart';
 import 'package:qingdan/data/device_id.dart';
 import 'package:qingdan/features/chaoxing/chaoxing_model.dart';
+import 'package:qingdan/features/course/course_auto_fetch.dart';
 import 'package:qingdan/features/course/course_pane_model.dart';
 import 'package:qingdan/features/pickup/pickup_model.dart';
 import 'package:qingdan/features/settings/settings_model.dart';
@@ -172,6 +173,10 @@ Future<void> main() async {
     final ChaoxingModel chaoxing = ChaoxingModel(secure: SecureStorageStore());
     await chaoxing.restore();
     chaoxingModel = chaoxing;
+
+    // 课表自动更新（2026-12-08）：开关默认关；装配之后课表面板进入时才可能请求，
+    // 这里只挂执行入口，不做任何启动期网络动作。
+    courseAutoFetchRunner = runCourseAutoFetch;
 
     // 桌面小组件（v1.0.6）：把三份快照写进 SharedPreferences 供原生 RemoteViews 读。
     // 数据源任一变化就重写（600ms 防抖）；放在装配根而不是壳里，三栏/窄屏共用。
